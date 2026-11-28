@@ -92,13 +92,12 @@ TEXTOS: dict[str, Any] = {
     # ------------------------------------------------------------------
     "modulos": {
         "prospeccao": {
-            "nome": "Prospecção",
+            "nome": "CRM e Prospecção Google",
             "descricao": "Encontra e qualifica empresas com oportunidades digitais.",
             "menu": {
-                "painel": "Painel",
-                "empresas": "Empresas",
-                "conexoes": "Conexões",
-                "nova_busca": "Nova busca",
+                "principal": "Painel Principal",
+                "crm": "CRM",
+                "google": "Prospecção Google",
             },
             "cards": {
                 "empresas_rotulo": "Empresas",
@@ -557,6 +556,70 @@ TEXTOS: dict[str, Any] = {
     # Prospecção (módulo de captura de leads com Google Maps / Places API)
     # ------------------------------------------------------------------
     "prospeccao": {
+        "abas": {
+            "aria": "Tópicos da Prospecção Google",
+            "visao_geral": "Visão geral",
+            "nova_busca": "Nova busca",
+            "conexoes": "Conexões",
+            "empresas": "Empresas",
+        },
+        "principal": {
+            "titulo": "Painel Principal",
+            "subtitulo": "Resumo dos clientes cadastrados no CRM.",
+            "total": "Clientes cadastrados",
+            "total_detalhe": "registros no CRM",
+            "inadimplentes": "Clientes inadimplentes",
+            "inadimplentes_detalhe": "{pct}% do total",
+            "mes": "Cadastrados neste mês",
+            "mes_detalhe": "{anterior} no mês anterior",
+            "google": "Vindos do Google",
+            "google_detalhe": "{manuais} cadastrados à mão",
+            "por_mes": "Cadastros por mês (últimos 12 meses)",
+            "por_status": "Clientes por status",
+            "lista_inadimplentes": "Inadimplentes",
+            "sem_inadimplentes": "Nenhum cliente inadimplente.",
+            "ver_todos": "Ver todos",
+            "recentes": "Últimos cadastrados",
+            "sem_clientes": "Nenhum cliente cadastrado ainda.",
+            "col_nome": "Nome",
+            "col_telefone": "Telefone",
+            "col_email": "E-mail",
+            "col_data": "Cadastro",
+        },
+        "crm": {
+            "tags_titulo": "Tags",
+            "tag_criar": "Criar tag",
+            "tag_todas": "Todos os clientes",
+            "tag_excluir": "Excluir tag",
+            "tag_escolher": "Escolha a tag para excluir",
+            "tag_filtrar": "Filtrar por tag:",
+            "msg_tag_criada": "Tag “{nome}” criada.",
+            "msg_tag_excluida": "Tag “{nome}” excluída.",
+            "filtro_inadimplentes": "Mostrando apenas clientes inadimplentes.",
+            "titulo": "CRM",
+            "subtitulo": "Cadastro de clientes vindos das buscas no Google Maps ou digitados à mão.",
+            "novo_titulo": "Nova linha (cadastro manual)",
+            "lista_titulo": "Clientes",
+            "adicionar_linha": "Adicionar",
+            "salvar": "Salvar",
+            "excluir": "Excluir",
+            "col_acoes": "Ações",
+            "buscar": "Buscar",
+            "limpar": "Limpar",
+            "vazio": "Nenhum cliente no CRM. Adicione pelos resultados de uma busca ou pela linha acima.",
+            "adicionar": "Adicionar ao CRM",
+            "no_crm": "No CRM",
+            "adicionar_todos": "Adicionar todos ao CRM",
+            "ver_resultados": "Ver resultados",
+            "abrir": "Abrir CRM",
+            "resultados_de": "Resultados da busca: {busca}",
+            "msg_salvo": "“{nome}” salvo no CRM.",
+            "msg_erro": "Não foi possível salvar. {erros}",
+            "msg_excluido": "“{nome}” removido do CRM.",
+            "msg_adicionado": "“{nome}” adicionado ao CRM.",
+            "msg_ja_existe": "“{nome}” já está no CRM.",
+            "msg_lote": "{novos} cliente(s) adicionado(s) ao CRM; {repetidos} já estava(m) lá.",
+        },
         # Rótulos canônicos dos problemas (badges, filtros, donut do dashboard).
         "problemas": {
             "sem_site": "Sem site",
@@ -577,7 +640,7 @@ TEXTOS: dict[str, Any] = {
             "nenhum_evidente": "Nenhum problema evidente",
         },
         "painel": {
-            "titulo": "Painel da Prospecção",
+            "titulo": "Prospecção Google",
             "subtitulo": (
                 "Métricas do Google Places, chave da API e inteligência de análise do módulo."
             ),
@@ -678,7 +741,7 @@ TEXTOS: dict[str, Any] = {
             "conexao_chave_rotulo": "Chave da API",
             "conexao_chave_ajuda": "A chave é armazenada cifrada e nunca é exibida novamente.",
             "busca_conexao_vazio": "Usar a chave do Painel",
-            "busca_conexao_ajuda": "Opcional. Sem conexão, a busca usa a chave salva no Painel do módulo.",
+            "busca_conexao_ajuda": "Opcional. Sem conexão, a busca usa a chave salva em Prospecção Google.",
             "termo_placeholder": "Ex.: restaurantes",
             "localizacao_placeholder": "Ex.: Barra da Tijuca, Rio de Janeiro",
             "erro_termo_curto": "O termo deve ter ao menos 2 caracteres.",
@@ -780,9 +843,9 @@ TEXTOS: dict[str, Any] = {
             "ia_regerar": "Gerar novamente",
             "ia_gerado_em": "Gerado em {data}",
             "ia_vazio": "Nenhum diagnóstico com IA gerado ainda.",
-            "ia_sem_chave": "Configure a chave da IA no Painel do módulo para habilitar esta função.",
-            "ia_inativa": "A IA generativa está desativada no Painel do módulo.",
-            "ir_painel": "Ir para o Painel",
+            "ia_sem_chave": "Configure a chave da IA em Prospecção Google para habilitar esta função.",
+            "ia_inativa": "A IA generativa está desativada em Prospecção Google.",
+            "ir_painel": "Ir para Prospecção Google",
             "msg_ia_ok": "Diagnóstico com IA gerado.",
             "msg_ia_erro": "Não foi possível gerar o diagnóstico com IA: {erro}",
             "msg_google_ok": "Dados do Google atualizados.",
@@ -806,7 +869,7 @@ TEXTOS: dict[str, Any] = {
             "nova_titulo": "Nova conexão",
             "salvar": "Salvar conexão",
             "dica": (
-                "Dica: o caminho mais simples é salvar a chave no Painel do módulo. Use "
+                "Dica: o caminho mais simples é salvar a chave em Prospecção Google. Use "
                 "conexões apenas se precisar de chaves diferentes por busca."
             ),
             "msg_criada": "Conexão criada com sucesso.",
@@ -829,7 +892,7 @@ TEXTOS: dict[str, Any] = {
             "msg_executada": "Busca executada: {total} empresa(s) processada(s).",
             "msg_erro": "Não foi possível executar a busca. Tente novamente.",
             "msg_sem_chave": (
-                "Nenhuma chave da Google Places API configurada. Salve a chave no Painel do módulo."
+                "Nenhuma chave da Google Places API configurada. Salve a chave em Prospecção Google."
             ),
         },
         # Textos do motor de análise (diagnóstico gerado por regras).
@@ -869,7 +932,7 @@ TEXTOS: dict[str, Any] = {
         # Mensagens de erro da integração com a Google Places API (New).
         "google": {
             "erro_sem_chave": (
-                "Chave da Google Places API ausente. Salve a chave no Painel do módulo, "
+                "Chave da Google Places API ausente. Salve a chave em Prospecção Google, "
                 "cadastre uma conexão ativa ou defina GOOGLE_MAPS_API_KEY."
             ),
             "erro_chave_invalida": (

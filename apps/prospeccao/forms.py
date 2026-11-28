@@ -20,6 +20,7 @@ import re
 from django import forms
 
 from apps.nucleo.textos import texto
+from apps.prospeccao.models import ClienteCRM, TagCRM
 from apps.prospeccao.models import (
     MODELO_IA_PADRAO,
     Busca,
@@ -249,3 +250,79 @@ class LimiaresForm(forms.ModelForm):
         ):
             self.fields[campo].label = texto(f"{_T}{chave}_rotulo")
             self.fields[campo].help_text = texto(f"{_T}{chave}_ajuda")
+
+
+class SelectTag(forms.Select):
+    """Select de tags: marca cada opção com a cor da tag (``data-cor``)."""
+
+    def create_option(self, name, value, *args, **kwargs):
+        opcao = super().create_option(name, value, *args, **kwargs)
+        tag = getattr(value, "instance", None)
+        if tag is not None:
+            opcao["attrs"]["data-cor"] = tag.cor
+        return opcao
+
+
+class ClienteCRMForm(forms.ModelForm):
+    """Uma linha da tabela do CRM (todos os campos editáveis)."""
+
+    # Uma tag por cliente, escolhida em um select (gravada na relação ``tags``).
+    tag = forms.ModelChoiceField(
+        label="Tag", queryset=TagCRM.objects.all(), required=False,
+        empty_label="Sem tag", widget=SelectTag,
+    )
+
+    class Meta:
+        model = ClienteCRM
+        fields = (*ClienteCRM.CAMPOS_DA_EMPRESA, "status", "inadimplente", "observacoes")
+        widgets = {
+            "inadimplente": forms.Select(choices=((False, "Em dia"), (True, "Inadimplente"))),
+            "observacoes": forms.Textarea(attrs={"rows": 1}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.order_fields(["nome", "tag"])
+        atual = next(iter(self.instance.tags.all()), None) if self.instance.pk else None
+        self.initial["tag"] = atual.pk if atual else None
+        # Os inputs ficam em células fora da tag <form>: ligados pelo atributo form.
+        id_form = f"crm-{self.instance.pk or 'novo'}"
+        self.id_form = id_form
+        for nome, campo in self.fields.items():
+            rotulo = str(campo.label)
+            rotulo = rotulo[:1].upper() + rotulo[1:]
+            campo.label = rotulo
+            campo.widget.attrs.update(
+                {"class": "campo crm-campo", "form": id_form, "id": f"{id_form}-{nome}", "aria-label": rotulo}
+            )
+        # Cor da tag escolhida (no envio inválido vale o que foi selecionado).
+        escolhida = str(self["tag"].value() or "")
+        cor = next((t.cor for t in self.fields["tag"].queryset if str(t.pk) == escolhida), "")
+        self.fields["tag"].widget.attrs.update(
+            {"class": f"campo crm-campo crm-select-tag{f' badge--{cor}' if cor else ''}", "data-crm-tag": "1"}
+        )
+
+    def save(self, commit=True):
+        cliente = super().save(commit=commit)
+        if commit:
+            tag = self.cleaned_data.get("tag")
+            cliente.tags.set([tag] if tag else [])
+        return cliente
+
+
+class TagCRMForm(forms.ModelForm):
+    """Cria uma tag do CRM (nome único, sem diferenciar maiúsculas)."""
+
+    class Meta:
+        model = TagCRM
+        fields = ("nome", "cor")
+        widgets = {
+            "nome": forms.TextInput(attrs={"class": "campo", "placeholder": "Nome da tag"}),
+            "cor": forms.Select(attrs={"class": "campo"}),
+        }
+
+    def clean_nome(self):
+        nome = self.cleaned_data["nome"].strip()
+        if TagCRM.objects.filter(nome__iexact=nome).exists():
+            raise forms.ValidationError("Já existe uma tag com esse nome.")
+        return nome

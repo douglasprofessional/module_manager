@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% load static nucleo_extras %}
+{% comment %}
+Painel Principal: indicadores do CRM (view ``principal``).
+{% endcomment %}
+
+{% block css_extra %}<link rel="stylesheet" href="{% static 'prospeccao/prospeccao.css' %}">{% endblock %}
+{% block titulo %}{% texto "prospeccao.principal.titulo" %}{% endblock %}
+{% block subtitulo %}{% texto "prospeccao.principal.subtitulo" %}{% endblock %}
+
+{% block acoes_topo %}
+  <a class="botao botao--primario" href="{% url 'prospeccao:crm' %}">{% texto "prospeccao.crm.abrir" %}</a>
+{% endblock %}
+
+{% block conteudo %}
+<div class="painel">
+
+  <div class="cartoes-resumo">
+    <a class="cartao-stat" href="{% url 'prospeccao:crm' %}">
+      <span class="cartao-stat__icone badge--roxo" aria-hidden="true">{% include "parciais/_icones.html" with nome_icone="contatos" only %}</span>
+      <span class="cartao-stat__corpo">
+        <span class="cartao-stat__valor" data-card="total">{{ total }}</span>
+        <span class="cartao-stat__rotulo">{% texto "prospeccao.principal.total" %}</span>
+        <span class="cartao-stat__detalhe">{% texto "prospeccao.principal.total_detalhe" %}</span>
+      </span>
+    </a>
+    <a class="cartao-stat" href="{% url 'prospeccao:crm' %}?inadimplente=1">
+      <span class="cartao-stat__icone badge--vermelho" aria-hidden="true">{% include "parciais/_icones.html" with nome_icone="alerta" only %}</span>
+      <span class="cartao-stat__corpo">
+        <span class="cartao-stat__valor" data-card="inadimplentes">{{ inadimplentes }}</span>
+        <span class="cartao-stat__rotulo">{% texto "prospeccao.principal.inadimplentes" %}</span>
+        <span class="cartao-stat__detalhe">{% texto "prospeccao.principal.inadimplentes_detalhe" pct=pct_inadimplentes %}</span>
+      </span>
+    </a>
+    <div class="cartao-stat">
+      <span class="cartao-stat__icone badge--azul" aria-hidden="true">{% include "parciais/_icones.html" with nome_icone="calendario" only %}</span>
+      <span class="cartao-stat__corpo">
+        <span class="cartao-stat__valor" data-card="mes">{{ mes_atual }}</span>
+        <span class="cartao-stat__rotulo">{% texto "prospeccao.principal.mes" %}</span>
+        <span class="cartao-stat__detalhe">{% texto "prospeccao.principal.mes_detalhe" anterior=mes_anterior %}</span>
+      </span>
+    </div>
+    <div class="cartao-stat">
+      <span class="cartao-stat__icone badge--amarelo" aria-hidden="true">{% include "parciais/_icones.html" with nome_icone="buscas" only %}</span>
+      <span class="cartao-stat__corpo">
+        <span class="cartao-stat__valor" data-card="google">{{ google }}</span>
+        <span class="cartao-stat__rotulo">{% texto "prospeccao.principal.google" %}</span>
+        <span class="cartao-stat__detalhe">{% texto "prospeccao.principal.google_detalhe" manuais=manuais %}</span>
+      </span>
+    </div>
+  </div>
+
+  <div class="principal-grade">
+    <section class="cartao" aria-labelledby="pp-mes">
+      <header class="cartao__cabecalho"><h2 class="cartao__titulo" id="pp-mes">{% texto "prospeccao.principal.por_mes" %}</h2></header>
+      <ul class="barras">
+        {% for m in por_mes %}
+          <li class="barras__linha">
+            <span>{{ m.rotulo }}</span>
+            <span class="barras__trilho" aria-hidden="true"><span style="width: {{ m.pct }}%"></span></span>
+            <span class="barras__valor">{{ m.total }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="cartao" aria-labelledby="pp-status">
+      <header class="cartao__cabecalho"><h2 class="cartao__titulo" id="pp-status">{% texto "prospeccao.principal.por_status" %}</h2></header>
+      <ul class="barras">
+        {% for s in por_status %}
+          <li class="barras__linha">
+            <span>{{ s.rotulo }}</span>
+            <span class="barras__trilho" aria-hidden="true"><span style="width: {{ s.pct }}%"></span></span>
+            <span class="barras__valor">{{ s.total }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="cartao cartao--tabela" aria-labelledby="pp-inad">
+      <header class="cartao__cabecalho">
+        <h2 class="cartao__titulo" id="pp-inad">{% texto "prospeccao.principal.lista_inadimplentes" %}</h2>
+        {% if inadimplentes %}<a class="botao botao--suave botao--pequeno" href="{% url 'prospeccao:crm' %}?inadimplente=1">{% texto "prospeccao.principal.ver_todos" %}</a>{% endif %}
+      </header>
+      <div class="tabela-rolagem">
+        <table class="tabela">
+          <thead><tr><th scope="col">{% texto "prospeccao.principal.col_nome" %}</th><th scope="col">{% texto "prospeccao.principal.col_telefone" %}</th><th scope="col">{% texto "prospeccao.principal.col_email" %}</th></tr></thead>
+          <tbody>
+            {% for c in lista_inadimplentes %}
+              <tr><td>{{ c.nome }}</td><td>{{ c.telefone|default:"—" }}</td><td>{{ c.email|default:"—" }}</td></tr>
+            {% empty %}
+              <tr><td colspan="3" class="tabela__vazio">{% texto "prospeccao.principal.sem_inadimplentes" %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="cartao cartao--tabela" aria-labelledby="pp-rec">
+      <header class="cartao__cabecalho"><h2 class="cartao__titulo" id="pp-rec">{% texto "prospeccao.principal.recentes" %}</h2></header>
+      <div class="tabela-rolagem">
+        <table class="tabela">
+          <thead><tr><th scope="col">{% texto "prospeccao.principal.col_nome" %}</th><th scope="col">{% texto "prospeccao.principal.col_telefone" %}</th><th scope="col">{% texto "prospeccao.principal.col_data" %}</th></tr></thead>
+          <tbody>
+            {% for c in recentes %}
+              <tr><td>{{ c.nome }}</td><td>{{ c.telefone|default:"—" }}</td><td>{{ c.criado_em|date:"d/m/Y" }}</td></tr>
+            {% empty %}
+              <tr><td colspan="3" class="tabela__vazio">{% texto "prospeccao.principal.sem_clientes" %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

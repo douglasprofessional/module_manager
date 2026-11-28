@@ -573,3 +573,102 @@ class Empresa(models.Model):
         base = (self.nome or "").encode("utf-8")
         indice = int(hashlib.md5(base).hexdigest(), 16) % len(CORES_AVATAR)
         return CORES_AVATAR[indice]
+
+
+class TagCRM(models.Model):
+    """Etiqueta colorida para identificar clientes do CRM."""
+
+    class Cor(models.TextChoices):
+        VERMELHO = "vermelho", _("Vermelho")
+        AMARELO = "amarelo", _("Amarelo")
+        VERDE = "verde", _("Verde")
+        AZUL = "azul", _("Azul")
+        ROXO = "roxo", _("Roxo")
+
+    nome = models.CharField(_("nome"), max_length=30, unique=True)
+    cor = models.CharField(_("cor"), max_length=10, choices=Cor.choices, default=Cor.AZUL)
+
+    class Meta:
+        verbose_name = _("tag do CRM")
+        verbose_name_plural = _("tags do CRM")
+        ordering = ("nome",)
+
+    def __str__(self) -> str:
+        return self.nome
+
+
+class ClienteCRM(models.Model):
+    """Cliente do CRM: cópia editável de um lead ou cadastro manual.
+
+    É um registro próprio: editar aqui não altera a ``Empresa`` da busca, e uma
+    nova busca no Google não sobrescreve o que foi editado no CRM.
+    """
+
+    class Status(models.TextChoices):
+        NOVO = "novo", _("Novo")
+        CONTATO = "contato", _("Em contato")
+        NEGOCIANDO = "negociando", _("Negociando")
+        CLIENTE = "cliente", _("Cliente")
+        PERDIDO = "perdido", _("Perdido")
+
+    # Origem no Google Maps (vazia nos cadastros manuais).
+    empresa = models.OneToOneField(
+        Empresa,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="cliente_crm",
+        verbose_name=_("empresa de origem"),
+    )
+    place_id = models.CharField(_("place_id"), max_length=255, unique=True, null=True, blank=True)
+
+    nome = models.CharField(_("nome"), max_length=255)
+    tags = models.ManyToManyField(TagCRM, blank=True, related_name="clientes", verbose_name=_("tags"))
+    categoria = models.CharField(_("categoria"), max_length=150, blank=True, default="")
+    responsavel = models.CharField(_("responsável"), max_length=150, blank=True, default="")
+    telefone = models.CharField(_("telefone"), max_length=50, blank=True, default="")
+    whatsapp = models.CharField(_("whatsapp"), max_length=50, blank=True, default="")
+    email = models.EmailField(_("e-mail"), blank=True, default="")
+    instagram = models.CharField(_("instagram"), max_length=120, blank=True, default="")
+    website = models.CharField(_("website"), max_length=300, blank=True, default="")
+    endereco = models.CharField(_("endereço"), max_length=255, blank=True, default="")
+    status = models.CharField(_("status"), max_length=20, choices=Status.choices, default=Status.NOVO)
+    inadimplente = models.BooleanField(_("pagamento"), default=False)
+    observacoes = models.TextField(_("observações"), blank=True, default="")
+    criado_em = models.DateTimeField(_("criado em"), auto_now_add=True)
+    atualizado_em = models.DateTimeField(_("atualizado em"), auto_now=True)
+
+    # Campos copiados da ``Empresa`` ao enviar um resultado de busca ao CRM.
+    CAMPOS_DA_EMPRESA = (
+        "nome", "categoria", "responsavel", "telefone", "whatsapp",
+        "email", "instagram", "website", "endereco",
+    )
+
+    class Meta:
+        verbose_name = _("cliente do CRM")
+        verbose_name_plural = _("clientes do CRM")
+        ordering = ("-criado_em", "-pk")
+
+    def __str__(self) -> str:
+        return self.nome
+
+    @classmethod
+    def adicionar_empresa(cls, empresa: Empresa) -> bool:
+        """Copia a empresa para o CRM. ``False`` se ela já estava lá.
+
+        Nunca sobrescreve um cliente existente (preserva as edições manuais).
+        """
+        filtro = Q(empresa=empresa)
+        if empresa.place_id:
+            filtro |= Q(place_id=empresa.place_id)
+        existente = cls.objects.filter(filtro).first()
+        if existente:
+            if existente.empresa_id is None:
+                existente.empresa = empresa
+                existente.save(update_fields=["empresa", "atualizado_em"])
+            return False
+        dados = {campo: getattr(empresa, campo) or "" for campo in cls.CAMPOS_DA_EMPRESA}
+        _cliente, criado = cls.objects.get_or_create(
+            empresa=empresa, defaults={**dados, "place_id": empresa.place_id or None}
+        )
+        return criado

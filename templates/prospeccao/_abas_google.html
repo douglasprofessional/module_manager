@@ -1,0 +1,8 @@
+{% load nucleo_extras %}{% with rota=request.resolver_match.url_name %}
+<nav class="abas" aria-label="{% texto 'prospeccao.abas.aria' %}">
+  <a class="abas__item{% if rota == 'painel' %} abas__item--ativo{% endif %}" {% if rota == 'painel' %}aria-current="page"{% endif %} href="{% url 'prospeccao:painel' %}">{% texto "prospeccao.abas.visao_geral" %}</a>
+  <a class="abas__item{% if rota == 'nova_busca' %} abas__item--ativo{% endif %}" {% if rota == 'nova_busca' %}aria-current="page"{% endif %} href="{% url 'prospeccao:nova_busca' %}">{% texto "prospeccao.abas.nova_busca" %}</a>
+  <a class="abas__item{% if rota == 'conexoes' %} abas__item--ativo{% endif %}" {% if rota == 'conexoes' %}aria-current="page"{% endif %} href="{% url 'prospeccao:conexoes' %}">{% texto "prospeccao.abas.conexoes" %}</a>
+  <a class="abas__item{% if rota == 'lista' or rota == 'detalhe' %} abas__item--ativo{% endif %}" {% if rota == 'lista' %}aria-current="page"{% endif %} href="{% url 'prospeccao:lista' %}">{% texto "prospeccao.abas.empresas" %}</a>
+</nav>
+{% endwith %}

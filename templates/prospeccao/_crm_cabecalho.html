@@ -1,0 +1,6 @@
+{% load nucleo_extras %}<thead>
+  <tr>
+    <th scope="col">{% texto "prospeccao.crm.col_acoes" %}</th>
+    {% for campo in form %}<th scope="col">{{ campo.label }}</th>{% endfor %}
+  </tr>
+</thead>

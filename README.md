@@ -37,3 +37,17 @@ The project is containerized for deployment via **Docker Compose**:
 ```bash
 git clone [https://github.com/your-user/your-repo.git](https://github.com/your-user/your-repo.git)
 cd your-repo
+
+---
+
+## Database migrations
+
+Migration files live in `apps/*/migrations/` and are part of the source code. The container only applies them on boot. After changing a model, generate the files into the project folder and rebuild:
+
+```bash
+docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src --entrypoint python web manage.py makemigrations
+```
+
+```bash
+docker compose up -d --build
+```

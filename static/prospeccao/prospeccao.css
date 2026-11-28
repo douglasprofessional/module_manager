@@ -53,3 +53,43 @@
 .diagnostico-meta { color: var(--texto-fraco); font-size: 12px; margin-top: 10px; }
 .horario-semana { margin: 8px 0 0; padding-left: 18px; color: var(--texto-suave); font-size: 13px; }
 .horario-semana li { margin: 2px 0; }
+
+/* CRM: tabela editável */
+.tabela--crm .crm-campo { padding: 7px 9px; font-size: 13px; min-width: 150px; }
+.tabela--crm input[name="nome"], .tabela--crm input[name="endereco"] { min-width: 220px; }
+.tabela--crm textarea.crm-campo { min-height: 36px; min-width: 220px; }
+.tabela--crm td { vertical-align: middle; }
+.crm-acoes { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.crm-linha--alterada td { background: rgba(251, 191, 36, .12); }
+.crm-busca { display: flex; gap: 8px; flex-wrap: wrap; }
+.crm-busca .campo { width: auto; }
+
+/* Abas (tópicos) da Prospecção Google */
+.abas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.abas__item {
+  padding: 9px 16px; border-radius: 10px; border: 1px solid var(--borda);
+  background: var(--superficie); color: var(--texto-suave); font-weight: 600;
+}
+.abas__item:hover { border-color: var(--roxo); color: var(--texto); }
+.abas__item--ativo, .abas__item--ativo:hover { background: var(--roxo); border-color: var(--roxo); color: #fff; }
+
+/* Painel Principal */
+.barras { display: flex; flex-direction: column; gap: 8px; }
+.barras__linha { display: grid; grid-template-columns: 90px 1fr 44px; gap: 10px; align-items: center; font-size: 13px; }
+.barras__trilho { height: 10px; border-radius: 999px; background: var(--borda); overflow: hidden; }
+.barras__trilho span { display: block; height: 100%; background: var(--roxo); border-radius: inherit; }
+.barras__valor { text-align: right; font-weight: 700; }
+.principal-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; align-items: start; }
+
+/* Tags do CRM (cores vêm das classes .badge--*) */
+.crm-gerenciar-tags { display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.crm-barra-tags { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+.crm-tag { display: inline-flex; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; border: 1px solid transparent; }
+.crm-tag--ativa { border-color: currentColor; }
+.tabela--crm select.crm-select-tag { min-width: 130px; font-weight: 700; }
+.tabela--crm select.crm-select-tag.badge--vermelho { background: rgba(248, 113, 113, .18); color: var(--vermelho); border-color: var(--vermelho); }
+.tabela--crm select.crm-select-tag.badge--amarelo { background: rgba(251, 191, 36, .18); color: var(--amarelo); border-color: var(--amarelo); }
+.tabela--crm select.crm-select-tag.badge--verde { background: rgba(52, 211, 153, .18); color: var(--verde); border-color: var(--verde); }
+.tabela--crm select.crm-select-tag.badge--azul { background: rgba(56, 189, 248, .18); color: var(--azul); border-color: var(--azul); }
+.tabela--crm select.crm-select-tag.badge--roxo { background: rgba(124, 92, 255, .18); color: var(--roxo-2); border-color: var(--roxo); }
+.tabela--crm select.crm-select-tag option { background: var(--superficie); color: var(--texto); }

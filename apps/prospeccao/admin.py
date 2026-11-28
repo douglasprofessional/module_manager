@@ -10,7 +10,7 @@ from __future__ import annotations
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
-from apps.prospeccao.models import Busca, ConexaoGoogle, ConfiguracaoProspeccao, Empresa
+from apps.prospeccao.models import Busca, ClienteCRM, ConexaoGoogle, TagCRM, ConfiguracaoProspeccao, Empresa
 
 
 @admin.register(ConexaoGoogle)
@@ -103,3 +103,15 @@ class EmpresaAdmin(admin.ModelAdmin):
     readonly_fields = ("criado_em", "atualizado_em", "analisado_places_em", "diagnostico_ia_em")
     list_select_related = ("busca",)
     ordering = ("-oportunidade_score", "-criado_em")
+
+
+@admin.register(ClienteCRM)
+class ClienteCRMAdmin(admin.ModelAdmin):
+    list_display = ("nome", "status", "inadimplente", "telefone", "email", "criado_em")
+    list_filter = ("status", "inadimplente")
+    search_fields = ("nome", "email", "telefone")
+
+
+@admin.register(TagCRM)
+class TagCRMAdmin(admin.ModelAdmin):
+    list_display = ("nome", "cor")

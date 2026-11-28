@@ -3,9 +3,8 @@
 Define ``ModuloProspeccao`` (subclasse de ``ModuloBase``) e a registra no
 ``registro`` singleton. Fornece:
 
-- ``itens_menu``: os itens de sidebar do módulo (Painel, Empresas, Conexões,
-  Nova busca). O Painel é o dashboard do módulo (chave da Google Places API,
-  IA e métricas do Google).
+- ``itens_menu``: Painel Principal, CRM e Prospecção Google (este último reúne,
+  em abas, a visão geral, Nova busca, Conexões e Empresas).
 - ``contexto_dashboard``: preenche TODAS as chaves do painel (seção 7) a partir
   do banco, com queries eficientes e resilientes (qualquer falha -> ``{}``,
   deixando o núcleo aplicar seus defaults zerados).
@@ -45,31 +44,34 @@ class ModuloProspeccao(ModuloBase):
     descricao = texto(_M + "descricao")
 
     def url_inicial(self) -> str:
-        """Item principal do módulo aponta para o Painel (dashboard do módulo)."""
-        return "prospeccao:painel"
+        """Item principal do módulo aponta para o Painel Principal."""
+        return "prospeccao:principal"
 
     def itens_menu(self, request) -> list[dict]:
         """Itens de sidebar do módulo (chaves EXATAS de ``ItemMenu``)."""
         rota_atual = self._rota_atual(request)
         definicoes = [
-            (texto(_M + "menu.painel"), "prospeccao:painel", "dashboard", {"prospeccao:painel"}),
+            (texto(_M + "menu.principal"), "prospeccao:principal", "dashboard", {"prospeccao:principal"}),
             (
-                texto(_M + "menu.empresas"),
-                "prospeccao:lista",
-                "empresa",
+                texto(_M + "menu.crm"),
+                "prospeccao:crm",
+                "contatos",
+                {"prospeccao:crm", "prospeccao:crm_excluir", "prospeccao:crm_tag_criar", "prospeccao:crm_tag_excluir"},
+            ),
+            (
+                texto(_M + "menu.google"),
+                "prospeccao:painel",
+                "buscas",
                 {
+                    "prospeccao:painel",
+                    "prospeccao:nova_busca",
+                    "prospeccao:executar_busca",
+                    "prospeccao:conexoes",
                     "prospeccao:lista",
                     "prospeccao:detalhe",
                     "prospeccao:atualizar_google",
                     "prospeccao:diagnostico_ia",
                 },
-            ),
-            (texto(_M + "menu.conexoes"), "prospeccao:conexoes", "conexoes", {"prospeccao:conexoes"}),
-            (
-                texto(_M + "menu.nova_busca"),
-                "prospeccao:nova_busca",
-                "buscas",
-                {"prospeccao:nova_busca", "prospeccao:executar_busca"},
             ),
         ]
         itens: list[dict] = []

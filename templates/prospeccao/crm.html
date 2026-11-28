@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% load static nucleo_extras %}
+{% comment %}
+CRM: tabela editável. Contexto (view ``crm``): ``form_novo``, ``linhas`` (um
+ClienteCRMForm por cliente), ``page_obj``, ``termo`` e ``parametros``.
+Cada linha tem seu <form> na coluna de ações; os campos apontam para ele pelo
+atributo ``form``.
+{% endcomment %}
+
+{% block css_extra %}<link rel="stylesheet" href="{% static 'prospeccao/prospeccao.css' %}">{% endblock %}
+{% block titulo %}{% texto "prospeccao.crm.titulo" %}{% endblock %}
+{% block subtitulo %}{% texto "prospeccao.crm.subtitulo" %}{% endblock %}
+
+{% block acoes_topo %}
+  <a class="botao botao--primario" href="{% url 'prospeccao:nova_busca' %}">{% texto "prospeccao.lista.nova_busca" %}</a>
+{% endblock %}
+
+{% block conteudo %}
+<div class="painel">
+
+  <section class="cartao cartao--tabela" aria-labelledby="crm-novo-titulo">
+    <header class="cartao__cabecalho"><h2 class="cartao__titulo" id="crm-novo-titulo">{% texto "prospeccao.crm.novo_titulo" %}</h2></header>
+    <div class="tabela-rolagem">
+      <table class="tabela tabela--crm">
+        {% include "prospeccao/_crm_cabecalho.html" with form=form_novo %}
+        <tbody>
+          <tr data-crm-linha>
+            <td>
+              <form id="{{ form_novo.id_form }}" method="post" action="{% url 'prospeccao:crm' %}" class="crm-acoes">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="botao botao--primario botao--pequeno">{% texto "prospeccao.crm.adicionar_linha" %}</button>
+              </form>
+            </td>
+            {% for campo in form_novo %}<td>{{ campo }}</td>{% endfor %}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="cartao" aria-labelledby="crm-tags-titulo">
+    <header class="cartao__cabecalho"><h2 class="cartao__titulo" id="crm-tags-titulo">{% texto "prospeccao.crm.tags_titulo" %}</h2></header>
+    <div class="crm-gerenciar-tags">
+      <form method="post" action="{% url 'prospeccao:crm_tag_criar' %}" class="crm-busca">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {{ form_tag.nome }} {{ form_tag.cor }}
+        <button type="submit" class="botao botao--primario">{% texto "prospeccao.crm.tag_criar" %}</button>
+      </form>
+      {% if tags %}
+        <form method="post" action="{% url 'prospeccao:crm_tag_excluir' %}" class="crm-busca" data-crm-confirmar="Excluir a tag selecionada? Ela sairá de todos os clientes.">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <select name="tag" class="campo" required aria-label="{% texto 'prospeccao.crm.tag_escolher' %}">
+            <option value="">{% texto "prospeccao.crm.tag_escolher" %}</option>
+            {% for tag in tags %}<option value="{{ tag.pk }}">{{ tag.nome }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="botao botao--perigo">{% texto "prospeccao.crm.tag_excluir" %}</button>
+        </form>
+      {% endif %}
+    </div>
+    {% if tags %}
+      <div class="crm-barra-tags">
+        <span>{% texto "prospeccao.crm.tag_filtrar" %}</span>
+        <a class="botao botao--suave botao--pequeno" href="{% url 'prospeccao:crm' %}">{% texto "prospeccao.crm.tag_todas" %}</a>
+        {% for tag in tags %}
+          <a class="crm-tag badge--{{ tag.cor }}{% if tag_atual.pk == tag.pk %} crm-tag--ativa{% endif %}" href="{% url 'prospeccao:crm' %}?tag={{ tag.pk }}">{{ tag.nome }}</a>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="cartao cartao--tabela" aria-labelledby="crm-lista-titulo">
+    <header class="cartao__cabecalho cartao__cabecalho--filtros">
+      <h2 class="cartao__titulo" id="crm-lista-titulo">{% texto "prospeccao.crm.lista_titulo" %} ({{ page_obj.paginator.count }})</h2>
+      <form method="get" role="search" class="crm-busca">
+        {% if so_inadimplentes %}<input type="hidden" name="inadimplente" value="1">{% endif %}
+        {% if tag_atual %}<input type="hidden" name="tag" value="{{ tag_atual.pk }}">{% endif %}
+        <input type="search" name="q" value="{{ termo }}" class="campo" aria-label="{% texto 'prospeccao.crm.buscar' %}">
+        <button type="submit" class="botao botao--suave">{% texto "prospeccao.crm.buscar" %}</button>
+        {% if termo or so_inadimplentes or tag_atual %}<a class="botao botao--suave" href="{% url 'prospeccao:crm' %}">{% texto "prospeccao.crm.limpar" %}</a>{% endif %}
+      </form>
+    </header>
+    {% if so_inadimplentes %}<p class="cartao__desc">{% texto "prospeccao.crm.filtro_inadimplentes" %}</p>{% endif %}
+
+    <div class="tabela-rolagem">
+      <table class="tabela tabela--crm">
+        {% include "prospeccao/_crm_cabecalho.html" with form=form_novo %}
+        <tbody>
+          {% for form in linhas %}
+            <tr data-crm-linha{% if form.is_bound %} class="crm-linha--alterada"{% endif %}>
+              <td>
+                <div class="crm-acoes">
+                  <form id="{{ form.id_form }}" method="post" action="{% url 'prospeccao:crm' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="cliente_id" value="{{ form.instance.pk }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="botao botao--primario botao--pequeno">{% texto "prospeccao.crm.salvar" %}</button>
+                  </form>
+                  <form method="post" action="{% url 'prospeccao:crm_excluir' form.instance.pk %}" data-crm-excluir="{{ form.instance.nome }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="botao botao--perigo botao--pequeno">{% texto "prospeccao.crm.excluir" %}</button>
+                  </form>
+                </div>
+              </td>
+              {% for campo in form %}<td>{{ campo }}</td>{% endfor %}
+            </tr>
+          {% empty %}
+            <tr><td colspan="14" class="tabela__vazio">{% texto "prospeccao.crm.vazio" %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+      <nav class="paginacao" aria-label="{% texto 'prospeccao.lista.paginacao_aria' %}">
+        {% if page_obj.has_previous %}<a class="paginacao__link" href="?{% if parametros %}{{ parametros }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">{% texto "prospeccao.lista.anterior" %}</a>{% endif %}
+        <span class="paginacao__atual">{% texto "prospeccao.lista.pagina" atual=page_obj.number total=page_obj.paginator.num_pages %}</span>
+        {% if page_obj.has_next %}<a class="paginacao__link" href="?{% if parametros %}{{ parametros }}&amp;{% endif %}page={{ page_obj.next_page_number }}">{% texto "prospeccao.lista.proxima" %}</a>{% endif %}
+      </nav>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block js_extra %}<script src="{% static 'prospeccao/crm.js' %}" defer></script>{% endblock %}

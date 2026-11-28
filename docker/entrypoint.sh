@@ -34,11 +34,12 @@ until python -c "import django, os; os.environ.setdefault('DJANGO_SETTINGS_MODUL
 done
 echo "==> Banco disponível."
 
-# As migrações são geradas em tempo de execução porque o repositório versiona
-# apenas os pacotes 'migrations' vazios (não há Python no ambiente de autoria).
-# makemigrations é no-op quando não há mudanças de modelo.
-echo "==> Gerando/aplicando migrações..."
-python manage.py makemigrations --noinput
+# As migrações são versionadas no projeto (apps/*/migrations). O boot só aplica;
+# gerar aqui dentro criaria arquivos que se perdem na recriação do container.
+echo "==> Aplicando migrações..."
+if ! python manage.py makemigrations --check --dry-run >/dev/null 2>&1; then
+  echo "!! Há modelos alterados sem migração. Gere-as no projeto (ver README, 'Database migrations')."
+fi
 python manage.py migrate --noinput
 
 echo "==> Coletando arquivos estáticos..."

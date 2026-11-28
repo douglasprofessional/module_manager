@@ -22,10 +22,13 @@ from typing import Any
 from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.core.paginator import Paginator
 from django.db.models import Count, Q, QuerySet
+from django.db.models.functions import TruncMonth
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_POST
@@ -37,16 +40,20 @@ from apps.nucleo.textos import texto
 from apps.prospeccao.forms import (
     BuscaForm,
     ChaveGoogleForm,
+    ClienteCRMForm,
     ConexaoGoogleForm,
     IAForm,
     LimiaresForm,
+    TagCRMForm,
 )
 from apps.prospeccao.models import (
     PROBLEMAS,
     Busca,
+    ClienteCRM,
     ConexaoGoogle,
     ConfiguracaoProspeccao,
     Empresa,
+    TagCRM,
     filtros_problema,
     rotulo_problema,
 )
@@ -277,7 +284,12 @@ class EmpresaListView(AdminRequeridoMixin, ListView):
 
     def get_queryset(self) -> QuerySet[Empresa]:
         self.config = ConfiguracaoProspeccao.obter()
-        queryset = Empresa.objects.all()
+        queryset = Empresa.objects.select_related("cliente_crm")
+
+        busca = (self.request.GET.get("busca") or "").strip()
+        self.busca = Busca.objects.filter(pk=busca).first() if busca.isdecimal() else None
+        if busca:
+            queryset = queryset.filter(busca=self.busca) if self.busca else queryset.none()
 
         status = (self.request.GET.get("status") or "").strip()
         if status in Empresa.Status.values:
@@ -296,7 +308,11 @@ class EmpresaListView(AdminRequeridoMixin, ListView):
         objetos = pagina.object_list if pagina is not None else contexto.get("object_list", [])
 
         # Linhas no formato EmpresaLinha (mesmo contrato da tabela do dashboard).
-        contexto["linhas"] = [empresa.linha_dashboard(self.config) for empresa in objetos]
+        contexto["linhas"] = [
+            {**empresa.linha_dashboard(self.config), "no_crm": hasattr(empresa, "cliente_crm")}
+            for empresa in objetos
+        ]
+        contexto["busca_atual"] = self.busca
         contexto["filtro_status"] = self.request.GET.get("status", "")
         contexto["filtro_problema"] = self.request.GET.get("problema", "")
         contexto["opcoes_status"] = Empresa.Status.choices
@@ -342,6 +358,7 @@ class EmpresaDetailView(AdminRequeridoMixin, DetailView):
         empresa: Empresa = self.object
         config = ConfiguracaoProspeccao.obter()
         contexto["config"] = config
+        contexto["no_crm"] = ClienteCRM.objects.filter(empresa=empresa).exists()
         contexto["linha"] = empresa.linha_dashboard(config)
         contexto["problemas"] = empresa.rotulos_problemas(config)
         contexto["problemas_badges"] = contexto["linha"]["problemas_badges"]
@@ -493,4 +510,223 @@ def executar_busca(request: HttpRequest, pk: int) -> HttpResponse:
     except Exception:
         logger.exception("Falha ao executar a busca %s.", busca.pk)
         messages.error(request, texto("prospeccao.nova_busca.msg_erro"), fail_silently=True)
+    else:
+        # Com resultados, abre a lista da busca (onde estão os botões do CRM).
+        if resultado.get("status") != "erro" and resultado.get("total"):
+            return redirect(f"{reverse('prospeccao:lista')}?busca={busca.pk}")
     return redirect("prospeccao:nova_busca")
+
+
+# ---------------------------------------------------------------------------
+# CRM
+# ---------------------------------------------------------------------------
+_C = "prospeccao.crm."
+
+
+def _voltar(request: HttpRequest, padrao: str) -> HttpResponse:
+    """Redireciona para ``next`` (somente URL do próprio site) ou ``padrao``."""
+    destino = request.POST.get("next") or ""
+    if url_has_allowed_host_and_scheme(
+        destino, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(destino)
+    return redirect(padrao)
+
+
+def _cadastros_por_mes(meses: int = 12) -> list[dict]:
+    """Clientes do CRM por mês de cadastro (fuso local), incluindo meses zerados."""
+    hoje = timezone.localdate()
+    indice = hoje.year * 12 + hoje.month - 1
+    periodos = [divmod(indice - atraso, 12) for atraso in range(meses - 1, -1, -1)]
+    contagem = {
+        (linha["mes"].year, linha["mes"].month): linha["total"]
+        for linha in ClienteCRM.objects.annotate(mes=TruncMonth("criado_em"))
+        .values("mes")
+        .order_by("mes")
+        .annotate(total=Count("pk"))
+    }
+    serie = [
+        {"rotulo": f"{mes0 + 1:02d}/{ano}", "total": contagem.get((ano, mes0 + 1), 0)}
+        for ano, mes0 in periodos
+    ]
+    maior = max(item["total"] for item in serie) or 1
+    for item in serie:
+        item["pct"] = round(item["total"] / maior * 100)
+    return serie
+
+
+@admin_requerido
+@require_http_methods(["GET"])
+def principal(request: HttpRequest) -> HttpResponse:
+    """Painel Principal: indicadores dos clientes do CRM."""
+    totais = ClienteCRM.objects.aggregate(
+        total=Count("pk"),
+        inadimplentes=Count("pk", filter=Q(inadimplente=True)),
+        google=Count("pk", filter=Q(place_id__isnull=False) | Q(empresa__isnull=False)),
+    )
+    total = totais["total"]
+    por_mes = _cadastros_por_mes()
+    por_status = dict(
+        ClienteCRM.objects.values_list("status").order_by("status").annotate(n=Count("pk"))
+    )
+    contexto = {
+        "total": total,
+        "inadimplentes": totais["inadimplentes"],
+        "pct_inadimplentes": round(totais["inadimplentes"] / total * 100) if total else 0,
+        "google": totais["google"],
+        "manuais": total - totais["google"],
+        "mes_atual": por_mes[-1]["total"],
+        "mes_anterior": por_mes[-2]["total"],
+        "por_mes": por_mes,
+        "por_status": [
+            {
+                "rotulo": rotulo,
+                "total": por_status.get(valor, 0),
+                "pct": round(por_status.get(valor, 0) / total * 100) if total else 0,
+            }
+            for valor, rotulo in ClienteCRM.Status.choices
+        ],
+        "lista_inadimplentes": ClienteCRM.objects.filter(inadimplente=True)[:8],
+        "recentes": ClienteCRM.objects.all()[:5],
+    }
+    return render(request, "prospeccao/principal.html", contexto)
+
+
+@admin_requerido
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def crm(request: HttpRequest) -> HttpResponse:
+    """Tabela do CRM. POST salva uma linha (``cliente_id``) ou cria uma nova."""
+    form_novo = ClienteCRMForm()
+    form_invalido = None
+
+    if request.method == "POST":
+        pk = (request.POST.get("cliente_id") or "").strip()
+        cliente = get_object_or_404(ClienteCRM, pk=int(pk) if pk.isdecimal() else 0) if pk else None
+        form = ClienteCRMForm(request.POST, instance=cliente)
+        if form.is_valid():
+            salvo = form.save()
+            _auditar(request, "prospeccao:crm_salvo" if pk else "prospeccao:crm_criado", objeto=salvo.nome)
+            messages.success(request, texto(_C + "msg_salvo", nome=salvo.nome), fail_silently=True)
+            return _voltar(request, "prospeccao:crm")
+        erros = "; ".join(
+            f"{form.fields[campo].label if campo in form.fields else ''}: {' '.join(lista)}"
+            for campo, lista in form.errors.items()
+        )
+        messages.error(request, texto(_C + "msg_erro", erros=erros), fail_silently=True)
+        # Mantém na tela o que foi digitado.
+        if pk:
+            form_invalido = form
+        else:
+            form_novo = form
+
+    termo = (request.GET.get("q") or "").strip()
+    so_inadimplentes = request.GET.get("inadimplente") == "1"
+    clientes = ClienteCRM.objects.prefetch_related("tags")
+    tag = request.GET.get("tag") or ""
+    tag_atual = TagCRM.objects.filter(pk=tag).first() if tag.isdecimal() else None
+    if tag_atual:
+        clientes = clientes.filter(tags=tag_atual)
+    if so_inadimplentes:
+        clientes = clientes.filter(inadimplente=True)
+    if termo:
+        clientes = clientes.filter(
+            Q(nome__icontains=termo)
+            | Q(responsavel__icontains=termo)
+            | Q(email__icontains=termo)
+            | Q(telefone__icontains=termo)
+            | Q(categoria__icontains=termo)
+        )
+    pagina = Paginator(clientes, 25).get_page(request.GET.get("page"))
+    linhas = []
+    for cliente in pagina.object_list:
+        if form_invalido is not None and form_invalido.instance.pk == cliente.pk:
+            linhas.append(form_invalido)
+        else:
+            linhas.append(ClienteCRMForm(instance=cliente))
+
+    filtros = {}
+    if termo:
+        filtros["q"] = termo
+    if so_inadimplentes:
+        filtros["inadimplente"] = "1"
+    if tag_atual:
+        filtros["tag"] = tag_atual.pk
+    contexto = {"form_novo": form_novo, "linhas": linhas, "page_obj": pagina, "termo": termo,
+                "so_inadimplentes": so_inadimplentes,
+                "tags": TagCRM.objects.all(), "tag_atual": tag_atual, "form_tag": TagCRMForm(), "parametros": urlencode(filtros)}
+    return render(request, "prospeccao/crm.html", contexto)
+
+
+@admin_requerido
+@csrf_protect
+@require_POST
+def crm_excluir(request: HttpRequest, pk: int) -> HttpResponse:
+    """Remove um cliente do CRM (a empresa da busca é mantida)."""
+    cliente = get_object_or_404(ClienteCRM, pk=pk)
+    nome = cliente.nome
+    cliente.delete()
+    _auditar(request, "prospeccao:crm_excluido", objeto=nome)
+    messages.success(request, texto(_C + "msg_excluido", nome=nome), fail_silently=True)
+    return _voltar(request, "prospeccao:crm")
+
+
+@admin_requerido
+@csrf_protect
+@require_POST
+def crm_adicionar(request: HttpRequest, pk: int) -> HttpResponse:
+    """Envia uma empresa (resultado de busca) para o CRM."""
+    empresa = get_object_or_404(Empresa, pk=pk)
+    if ClienteCRM.adicionar_empresa(empresa):
+        _auditar(request, "prospeccao:crm_adicionado", objeto=empresa.nome)
+        messages.success(request, texto(_C + "msg_adicionado", nome=empresa.nome), fail_silently=True)
+    else:
+        messages.info(request, texto(_C + "msg_ja_existe", nome=empresa.nome), fail_silently=True)
+    return _voltar(request, "prospeccao:lista")
+
+
+@admin_requerido
+@csrf_protect
+@require_POST
+def crm_adicionar_busca(request: HttpRequest, pk: int) -> HttpResponse:
+    """Envia ao CRM todas as empresas de uma busca (sem duplicar)."""
+    busca = get_object_or_404(Busca, pk=pk)
+    novos = repetidos = 0
+    for empresa in busca.empresas.all():
+        if ClienteCRM.adicionar_empresa(empresa):
+            novos += 1
+        else:
+            repetidos += 1
+    _auditar(request, "prospeccao:crm_busca_adicionada", objeto=str(busca))
+    messages.success(request, texto(_C + "msg_lote", novos=novos, repetidos=repetidos), fail_silently=True)
+    return _voltar(request, "prospeccao:crm")
+
+
+@admin_requerido
+@csrf_protect
+@require_POST
+def crm_tag_criar(request: HttpRequest) -> HttpResponse:
+    """Cria uma tag do CRM."""
+    form = TagCRMForm(request.POST)
+    if form.is_valid():
+        tag = form.save()
+        _auditar(request, "prospeccao:crm_tag_criada", objeto=tag.nome)
+        messages.success(request, texto(_C + "msg_tag_criada", nome=tag.nome), fail_silently=True)
+    else:
+        erros = " ".join(erro for lista in form.errors.values() for erro in lista)
+        messages.error(request, texto(_C + "msg_erro", erros=erros), fail_silently=True)
+    return _voltar(request, "prospeccao:crm")
+
+
+@admin_requerido
+@csrf_protect
+@require_POST
+def crm_tag_excluir(request: HttpRequest) -> HttpResponse:
+    """Exclui a tag escolhida no select; os clientes são mantidos."""
+    pk = request.POST.get("tag") or ""
+    tag = get_object_or_404(TagCRM, pk=int(pk) if pk.isdecimal() else 0)
+    nome = tag.nome
+    tag.delete()
+    _auditar(request, "prospeccao:crm_tag_excluida", objeto=nome)
+    messages.success(request, texto(_C + "msg_tag_excluida", nome=nome), fail_silently=True)
+    return _voltar(request, "prospeccao:crm")

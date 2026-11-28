@@ -307,11 +307,12 @@ módulo e rótulos dos KPIs ficam **todos** no dicionário `TEXTOS` de
 
 ## Passo 7 — Migrações (se houver modelos)
 
-Se o módulo tiver `models.py`, gere e aplique as migrações:
+Se o módulo tiver `models.py`, gere as migrações **na pasta do projeto** e salve os
+arquivos junto com o código (o container apenas as aplica ao subir):
 
 ```bash
-python manage.py makemigrations relatorios
-python manage.py migrate
+docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src --entrypoint python web manage.py makemigrations relatorios
+docker compose up -d --build
 ```
 
 ---

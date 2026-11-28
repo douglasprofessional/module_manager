@@ -17,6 +17,15 @@ diagnósticos (motor de regras e IA). Textos: ``apps/nucleo/textos.py``.
 {% block css_extra %}<link rel="stylesheet" href="{% static 'prospeccao/prospeccao.css' %}">{% endblock %}
 
 {% block acoes_topo %}
+  {% if no_crm %}
+    <a class="botao botao--suave" href="{% url 'prospeccao:crm' %}">{% texto "prospeccao.crm.no_crm" %}</a>
+  {% else %}
+    <form method="post" action="{% url 'prospeccao:crm_adicionar' empresa.pk %}" class="linha-acao">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button type="submit" class="botao botao--primario">{% texto "prospeccao.crm.adicionar" %}</button>
+    </form>
+  {% endif %}
   <a class="botao botao--suave" href="{% url 'prospeccao:lista' %}">
     {% include "parciais/_icones.html" with nome_icone="seta-esquerda" only %}
     <span>{% texto "prospeccao.detalhe.voltar" %}</span>
@@ -24,6 +33,7 @@ diagnósticos (motor de regras e IA). Textos: ``apps/nucleo/textos.py``.
 {% endblock %}
 
 {% block conteudo %}
+{% include "prospeccao/_abas_google.html" %}
 {% texto "geral.sem_valor" as sem_valor %}
 <div class="painel">
 

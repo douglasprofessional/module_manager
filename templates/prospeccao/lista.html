@@ -14,16 +14,28 @@ Textos: ``apps/nucleo/textos.py`` (prospeccao.lista).
 {% block subtitulo %}{% texto "prospeccao.lista.subtitulo" %}{% endblock %}
 
 {% block acoes_topo %}
+  <a class="botao botao--suave" href="{% url 'prospeccao:crm' %}">{% texto "prospeccao.crm.abrir" %}</a>
+  {% if busca_atual and linhas %}
+    <form method="post" action="{% url 'prospeccao:crm_adicionar_busca' busca_atual.pk %}" class="linha-acao">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button type="submit" class="botao botao--primario">{% texto "prospeccao.crm.adicionar_todos" %}</button>
+    </form>
+  {% endif %}
   <a class="botao botao--primario" href="{% url 'prospeccao:nova_busca' %}">{% texto "prospeccao.lista.nova_busca" %}</a>
 {% endblock %}
 
+{% block css_extra %}<link rel="stylesheet" href="{% static 'prospeccao/prospeccao.css' %}">{% endblock %}
+
 {% block conteudo %}
+{% include "prospeccao/_abas_google.html" %}
 <div class="painel">
   <section class="cartao cartao--tabela">
     <header class="cartao__cabecalho cartao__cabecalho--filtros">
-      <h2 class="cartao__titulo">{% texto "prospeccao.lista.cartao_titulo" %}</h2>
+      <h2 class="cartao__titulo">{% if busca_atual %}{% texto "prospeccao.crm.resultados_de" busca=busca_atual %}{% else %}{% texto "prospeccao.lista.cartao_titulo" %}{% endif %}</h2>
 
       <form class="filtros" method="get" role="search" aria-label="{% texto 'prospeccao.lista.filtro_aria' %}">
+        {% if busca_atual %}<input type="hidden" name="busca" value="{{ busca_atual.pk }}">{% endif %}
         <div class="filtros__campo">
           <label class="filtros__rotulo" for="filtro-status">{% texto "prospeccao.lista.filtro_status" %}</label>
           <select class="campo__entrada campo__entrada--select" id="filtro-status" name="status">
@@ -56,6 +68,7 @@ Textos: ``apps/nucleo/textos.py`` (prospeccao.lista).
         <thead>
           <tr>
             <th scope="col">{% texto "prospeccao.lista.col_empresa" %}</th>
+            <th scope="col">CRM</th>
             <th scope="col">{% texto "prospeccao.lista.col_tempo" %}</th>
             <th scope="col">{% texto "prospeccao.lista.col_responsavel" %}</th>
             <th scope="col">{% texto "prospeccao.lista.col_email" %}</th>
@@ -80,6 +93,17 @@ Textos: ``apps/nucleo/textos.py`` (prospeccao.lista).
                   {% endif %}
                 </span>
               </td>
+              <td>
+                {% if e.no_crm %}
+                  <span class="badge badge--verde">{% texto "prospeccao.crm.no_crm" %}</span>
+                {% else %}
+                  <form method="post" action="{% url 'prospeccao:crm_adicionar' e.pk %}" class="linha-acao">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="botao botao--suave botao--pequeno">{% texto "prospeccao.crm.adicionar" %}</button>
+                  </form>
+                {% endif %}
+              </td>
               <td>{{ e.tempo_mercado }}</td>
               <td>{{ e.responsavel }}</td>
               <td class="celula-truncar">{{ e.email }}</td>
@@ -100,7 +124,7 @@ Textos: ``apps/nucleo/textos.py`` (prospeccao.lista).
             </tr>
           {% empty %}
             <tr>
-              <td colspan="10" class="tabela__vazio">{% texto "prospeccao.lista.vazio" %}</td>
+              <td colspan="11" class="tabela__vazio">{% texto "prospeccao.lista.vazio" %}</td>
             </tr>
           {% endfor %}
         </tbody>
