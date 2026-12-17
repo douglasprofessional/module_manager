@@ -38,7 +38,9 @@ def _obter_fernet() -> Fernet:
     if _fernet is not None:
         return _fernet
 
-    chave = getattr(settings, "modulos_FERNET_KEY", "") or ""
+    # A env var pode ser PROSPECTA_FERNET_KEY ou modulos_FERNET_KEY; o settings.py
+    # expõe ambas como PROSPECTA_FERNET_KEY (o Django só carrega nomes MAIÚSCULOS).
+    chave = getattr(settings, "PROSPECTA_FERNET_KEY", "") or ""
     if chave:
         chave_bytes = chave.encode("utf-8") if isinstance(chave, str) else chave
     elif getattr(settings, "DEBUG", False):

@@ -1,0 +1,85 @@
+# ===========================================================================
+# Stack LOCAL — espelho da produção (docker-compose.yml) para desenvolvimento.
+#
+# NÃO substitui nem estende o docker-compose.yml de produção: é um arquivo
+# independente, usado só com -f explícito:
+#
+#   docker compose -f docker-compose.local.yml up -d --build
+#
+# Diferenças em relação à produção:
+#   - projeto/volumes isolados (nome "module_manager_local");
+#   - variáveis vindas de local.env (DEBUG=1, sem HTTPS obrigatório);
+#   - Nginx publicado em http://localhost:8080;
+#   - Postgres e Redis expostos só em 127.0.0.1 (para inspeção local).
+# Reaproveita o MESMO Dockerfile, entrypoint e config do Nginx de produção.
+# ===========================================================================
+name: module_manager_local
+
+services:
+  db:
+    image: postgres:16-alpine
+    env_file: local.env
+    volumes:
+      - dados_postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    volumes:
+      - dados_redis:/data
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build: .
+    env_file: local.env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - estaticos:/app/staticfiles
+      - media:/app/media
+      - backups:/app/backups
+    expose:
+      - "8000"
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/contas/entrar/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  nginx:
+    build:
+      context: ./docker/nginx
+      dockerfile: Dockerfile
+    depends_on:
+      - web
+    ports:
+      - "8080:80"
+    volumes:
+      - estaticos:/app/staticfiles:ro
+      - media:/app/media:ro
+
+volumes:
+  dados_postgres:
+  dados_redis:
+  estaticos:
+  media:
+  backups:
