@@ -214,6 +214,7 @@ def backup_modulo(app_label: str, criado_por=None) -> Backup:
         )
         backup.save()
         logger.info("Backup de módulo concluído: %s (%s).", app_label, nome_arquivo)
+        _autotestar(backup)
     except Exception as exc:  # tolerante: registra ERRO e limpa o parcial
         logger.exception("Falha ao gerar backup do módulo %s.", app_label)
         _remover_silencioso(caminho)
@@ -276,6 +277,7 @@ def backup_completo(incluir_media: bool = False, criado_por=None) -> Backup:
         backup.mensagem = _montar_mensagem(incluidos, avisos)
         backup.save()
         logger.info("Backup completo concluído: %s.", nome_arquivo)
+        _autotestar(backup)
     except Exception as exc:  # falha do próprio zip: registra ERRO e limpa
         logger.exception("Falha ao gerar o backup completo.")
         _remover_silencioso(caminho)
@@ -285,6 +287,38 @@ def backup_completo(incluir_media: bool = False, criado_por=None) -> Backup:
         backup.save()
 
     return backup
+
+
+def _autotestar(backup: Backup) -> None:
+    """Confere o arquivo recém-gerado com o MESMO validador do envio.
+
+    Garante que o backup baixado pode ser enviado, do jeito que é, na tela de
+    restauração (desta ou de outra instalação). O resultado aparece na lista.
+    Nunca derruba a geração.
+    """
+    from apps.backup.forms import limite_envio_bytes
+    from apps.backup.services.restauracao import montar_plano
+    from apps.backup.services.seguranca import PacoteInvalido
+
+    try:
+        limite = limite_envio_bytes()
+        if backup.tamanho_bytes > limite:
+            raise PacoteInvalido(
+                f"Tem {backup.tamanho_texto()}, acima do limite de envio ({limite // (1024 * 1024)} MB): "
+                "restaure por linha de comando ou gere sem mídia."
+            )
+        plano = montar_plano(backup.caminho_absoluto())
+        if plano.conteudo_zip is not None:
+            plano.conteudo_zip.zip.close()
+        if not plano.verificada:
+            raise PacoteInvalido("A assinatura do arquivo gerado não confere.")
+        backup.restauravel, backup.restauravel_motivo = True, ""
+    except PacoteInvalido as exc:
+        backup.restauravel, backup.restauravel_motivo = False, str(exc)[:255]
+    except Exception:
+        logger.exception("Falha no autoteste do backup %s.", backup.pk)
+        backup.restauravel, backup.restauravel_motivo = False, "Não foi possível conferir o arquivo gerado."
+    backup.save(update_fields=["restauravel", "restauravel_motivo"])
 
 
 def _montar_mensagem(incluidos: list[str], avisos: list[str]) -> str:
@@ -478,6 +512,7 @@ def backup_easypanel(incluir_media: bool = True, criado_por=None) -> Backup:
         backup.mensagem = _montar_mensagem(incluidos, avisos)
         backup.save()
         logger.info("Export EasyPanel concluído: %s.", nome_arquivo)
+        _autotestar(backup)
     except Exception as exc:
         logger.exception("Falha ao gerar o export EasyPanel.")
         _remover_silencioso(caminho)

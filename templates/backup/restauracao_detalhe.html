@@ -48,6 +48,11 @@ Enquanto valida/restaura, a página se atualiza sozinha (meta refresh, sem JS).
               <span class="texto-fraco">backup antigo, de outro servidor ou alterado depois de baixado.</span>
             {% endif %}
           </dd>
+          {% if origem or gerado_em %}
+            <dt>Gerado em</dt>
+            <dd>{{ origem|default:"instalação não informada" }}{% if gerado_em %} · {{ gerado_em|slice:":16"|cut:"T"|default:"" }}{% endif %}
+              {% if not restauracao.verificada %}<span class="texto-fraco">(informado pelo próprio arquivo)</span>{% endif %}</dd>
+          {% endif %}
           <dt>Registros</dt><dd>{{ total_objetos }}{% if restauracao.total_midia %} · {{ restauracao.total_midia }} arquivo(s) de mídia{% endif %}</dd>
         {% endif %}
         {% if restauracao.backup_seguranca %}
@@ -65,6 +70,12 @@ Enquanto valida/restaura, a página se atualiza sozinha (meta refresh, sem JS).
       {% endif %}
 
       {% for aviso in avisos %}<p class="backup-alerta">{{ aviso }}</p>{% endfor %}
+      {% if usuario_fora_do_backup %}
+        <p class="backup-alerta backup-alerta--erro">
+          Seu usuário ({{ request.user.email }}) não existe neste backup: depois de restaurar, você será
+          desconectado e deverá entrar com um superusuário do backup (com a senha da data do backup).
+        </p>
+      {% endif %}
 
       {% if contagem %}
         <div class="tabela-rolagem">

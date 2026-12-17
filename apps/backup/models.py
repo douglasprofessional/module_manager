@@ -87,6 +87,10 @@ class Backup(models.Model):
         default=Status.PENDENTE,
     )
     mensagem = models.TextField(_("mensagem"), blank=True, default="")
+    # Autoteste pós-geração: o arquivo passou pelo MESMO validador do envio
+    # para restauração? (None = não testado, ex.: backups antigos.)
+    restauravel = models.BooleanField(_("restaurável pela tela"), null=True, blank=True)
+    restauravel_motivo = models.CharField(_("motivo"), max_length=255, blank=True, default="")
     criado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

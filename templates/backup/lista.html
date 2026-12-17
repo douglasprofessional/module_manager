@@ -60,6 +60,7 @@ status e as ações Baixar (se concluído e o arquivo existir) e Excluir (POST).
             <th scope="col">Escopo</th>
             <th scope="col">Tamanho</th>
             <th scope="col">Status</th>
+            <th scope="col">Pronto p/ restaurar</th>
             <th scope="col">Ações</th>
           </tr>
         </thead>
@@ -75,6 +76,14 @@ status e as ações Baixar (se concluído e o arquivo existir) e Excluir (POST).
               <td>{{ backup.rotulo|default:backup.escopo }}</td>
               <td class="celula-tamanho">{{ backup.tamanho_texto }}</td>
               <td><span class="tag-status {{ backup.classe_status }}">{{ backup.get_status_display }}</span></td>
+              <td>
+                {% if backup.restauravel %}
+                  <span class="tag-status tag-status--concluida" title="Conferido com o mesmo validador do envio: pode ser restaurado, do jeito que é, nesta ou em outra instalação.">Sim</span>
+                {% elif backup.restauravel is False %}
+                  <span class="tag-status tag-status--erro" title="{{ backup.restauravel_motivo }}">Não</span>
+                  <span class="texto-fraco backup-motivo">{{ backup.restauravel_motivo }}</span>
+                {% else %}<span class="texto-fraco">—</span>{% endif %}
+              </td>
               <td>
                 <div class="backup-acoes">
                   {% if backup.status == 'concluido' and backup.existe %}
@@ -99,7 +108,7 @@ status e as ações Baixar (se concluído e o arquivo existir) e Excluir (POST).
             </tr>
           {% empty %}
             <tr>
-              <td colspan="6" class="tabela__vazio">Nenhum backup gerado ainda. Clique em “Novo backup” para começar.</td>
+              <td colspan="7" class="tabela__vazio">Nenhum backup gerado ainda. Clique em “Novo backup” para começar.</td>
             </tr>
           {% endfor %}
         </tbody>

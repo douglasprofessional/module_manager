@@ -139,6 +139,9 @@ class EscritorZipAssinado:
             "escopo": escopo,
             "gerado_em": timezone.localtime().isoformat(),
             "engine_banco": engine,
+            # Instalação de origem (informativo: ajuda a reconhecer o arquivo
+            # quando ele é restaurado em outra instalação).
+            "origem": getattr(settings, "SITE_URL", "") or "",
             "arquivos": self.arquivos,
             **(extras or {}),
         }
@@ -215,13 +218,18 @@ def abrir_zip_seguro(caminho: Path) -> ConteudoZip:
             raise PacoteInvalido("O pacote contém arquivos cifrados (não suportado).")
         if nome in entradas:
             raise PacoteInvalido("O pacote contém arquivos duplicados.")
-        if info.file_size > TAXA_MINIMO_BYTES and info.compress_size and (
-            info.file_size / info.compress_size > TAXA_COMPRESSAO_MAXIMA
-        ):
-            raise PacoteInvalido("O pacote tem taxa de compressão suspeita (possível zip bomb).")
-        total += info.file_size
-        if total > LIMITE_TOTAL_DESCOMPACTADO:
-            raise PacoteInvalido("O conteúdo descompactado do pacote é grande demais.")
+        # O dump nativo do banco nunca é extraído pela tela (só tem o hash
+        # conferido, em streaming): limites de descompactação não se aplicam a
+        # ele. Assim um backup grande legítimo (ex.: sqlite com páginas vazias,
+        # que comprime muito) não é confundido com zip bomb.
+        if not _RE_BANCO.match(nome):
+            if info.file_size > TAXA_MINIMO_BYTES and info.compress_size and (
+                info.file_size / info.compress_size > TAXA_COMPRESSAO_MAXIMA
+            ):
+                raise PacoteInvalido("O pacote tem taxa de compressão suspeita (possível zip bomb).")
+            total += info.file_size
+            if total > LIMITE_TOTAL_DESCOMPACTADO:
+                raise PacoteInvalido("O conteúdo descompactado do pacote é grande demais.")
 
         if nome in _NOMES_FIXOS or _RE_DADOS.match(nome) or _RE_BANCO.match(nome):
             entradas[nome] = info

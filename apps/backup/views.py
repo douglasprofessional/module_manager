@@ -354,6 +354,13 @@ def restauracao_detalhe(request: HttpRequest, pk: int) -> HttpResponse:
         "descartados": sorted((resumo.get("descartados") or {}).items()),
         "avisos": resumo.get("avisos") or [],
         "total_objetos": resumo.get("total_objetos") or 0,
+        "origem": resumo.get("origem") or "",
+        "gerado_em": resumo.get("gerado_em") or "",
+        "usuario_fora_do_backup": (
+            restauracao.status == Restauracao.Status.PRONTO
+            and restauracao.escopo == "completo"
+            and request.user.email not in (resumo.get("usuarios") or [])
+        ),
     }
     return render(request, "backup/restauracao_detalhe.html", contexto)
 

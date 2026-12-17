@@ -20,6 +20,18 @@ Garantias:
 - **Auditoria intocada**: o log de auditoria é só de acréscimo; o backup nunca
   o apaga nem o sobrescreve.
 - **Uma por vez**: nunca há duas restaurações executando ao mesmo tempo.
+
+Portabilidade (um backup gerado aqui funciona, do jeito que é, em OUTRA
+instalação da aplicação):
+
+- Referências a registros que não existem no destino (ex.: o autor de um post
+  ou o responsável por um cartão, apontados pelo e-mail do usuário) ficam
+  vazias quando o campo permite, em vez de impedir a restauração.
+- Num backup de módulo, registros locais que não estão no backup mas ainda são
+  usados por outros módulos (ex.: um usuário dono de cartões) são MANTIDOS.
+- Segredos cifrados com a chave de outra instalação (senha SMTP, chaves de
+  API, credenciais SSH) ficam vazios e são listados para recadastro, em vez de
+  parecerem configurados sem funcionar.
 """
 from __future__ import annotations
 
@@ -27,6 +39,7 @@ import logging
 import os
 import tempfile
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -34,6 +47,7 @@ from django.apps import apps as django_apps
 from django.conf import settings
 from django.core import serializers
 from django.core.cache import cache
+from django.core.exceptions import FieldDoesNotExist
 from django.core.management import call_command
 from django.db import router, transaction
 from django.db.models.deletion import Collector
@@ -70,6 +84,8 @@ class Plano:
     conteudo_zip: seguranca.ConteudoZip | None = None
     midias: list[str] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    origem: str = ""
+    gerado_em: str = ""
 
 
 def _rotulo_escopo(escopo: str) -> str:
@@ -147,14 +163,26 @@ def _plano_assinado(conteudo: seguranca.ConteudoZip, avisos: list[str]) -> Plano
             if not esperado or _sha256_entrada(conteudo, info) != esperado:
                 raise PacoteInvalido("O pacote foi alterado: um arquivo não confere com a assinatura.")
     else:
-        avisos.append("A assinatura não confere com a chave deste servidor (outro servidor ou arquivo alterado).")
+        avisos.append(
+            "A assinatura não pôde ser conferida com a chave desta instalação: o backup foi gerado em "
+            "outra instalação (ou alterado depois de baixado)."
+        )
 
     nome_dados = "dados/dados_completos.json.gz" if escopo == "completo" else f"dados/{escopo}.json.gz"
     if nome_dados not in conteudo.entradas:
         raise PacoteInvalido("O pacote não contém os dados esperados.")
     fixture = _fixture_do_zip(conteudo, nome_dados, escopo)
+    origem = manifesto.get("origem")
+    gerado_em = manifesto.get("gerado_em")
     return Plano(
-        tipo=tipo, escopo=escopo, verificada=verificada, fixture=fixture, conteudo_zip=conteudo, avisos=avisos
+        tipo=tipo,
+        escopo=escopo,
+        verificada=verificada,
+        fixture=fixture,
+        conteudo_zip=conteudo,
+        avisos=avisos,
+        origem=origem[:200] if isinstance(origem, str) else "",
+        gerado_em=gerado_em[:40] if isinstance(gerado_em, str) else "",
     )
 
 
@@ -209,11 +237,15 @@ def validar(restauracao_id: int) -> None:
             Restauracao.Assinatura.VALIDA if plano.verificada else Restauracao.Assinatura.NAO_VERIFICADA
         )
         restauracao.total_midia = len(plano.midias)
+        portabilidade = analisar_portabilidade(plano)
         restauracao.resumo = {
             "contagem": dict(sorted(plano.fixture.contagem.items())),
             "total_objetos": sum(plano.fixture.contagem.values()),
             "descartados": dict(sorted(plano.fixture.descartados.items())),
-            "avisos": plano.avisos,
+            "avisos": plano.avisos + portabilidade["avisos"],
+            "origem": plano.origem,
+            "gerado_em": plano.gerado_em,
+            "usuarios": portabilidade["usuarios"],
         }
         restauracao.status = Restauracao.Status.PRONTO
         restauracao.mensagem = ""
@@ -266,8 +298,10 @@ def executar(restauracao_id: int) -> None:
             raise RestauracaoRecusada("O conteúdo do arquivo não confere com a validação.")
 
         seguranca_bk = _backup_de_seguranca(restauracao, usuario)
+        desvinculadas = ajustar_referencias(plano.fixture.objetos, aplicar=True, escopo=plano.escopo)
+        segredos = tratar_segredos(plano.fixture.objetos, aplicar=True)
         caminho_fixture = _gravar_fixture_temporario(plano.fixture.objetos)
-        removidos = _substituir_dados(plano, caminho_fixture)
+        removidos, mantidos = _substituir_dados(plano, caminho_fixture)
 
         midias = 0
         if restauracao.restaurar_midia and plano.midias and plano.conteudo_zip is not None:
@@ -286,7 +320,13 @@ def executar(restauracao_id: int) -> None:
             f"{sum(plano.fixture.contagem.values())} registro(s) restaurado(s)",
             f"{removidos} registro(s) que não estavam no backup removido(s)",
         ]
-        if restauracao.restaurar_midia:
+        if mantidos:
+            partes.append(f"{mantidos} registro(s) local(is) mantido(s) por ainda serem usados por outros módulos")
+        if desvinculadas:
+            partes.append(f"{sum(desvinculadas.values())} referência(s) a registros inexistentes aqui ficaram vazias")
+        if segredos:
+            partes.append(f"{segredos} segredo(s) cifrado(s) com outra chave ficaram vazios (recadastre-os)")
+        if restauracao.restaurar_midia and plano.midias:
             partes.append(f"{midias} arquivo(s) de mídia restaurado(s)")
         restauracao.mensagem = "; ".join(partes) + "."
         restauracao.save()
@@ -388,10 +428,13 @@ def _chaves_do_backup(objetos: list[dict]) -> dict:
     return chaves
 
 
-def _substituir_dados(plano: Plano, caminho_fixture: Path) -> int:
-    """Remove o que não está no backup e carrega o backup — numa transação só."""
+def _substituir_dados(plano: Plano, caminho_fixture: Path) -> tuple[int, int]:
+    """Remove o que não está no backup e carrega o backup — numa transação só.
+
+    Retorna ``(removidos, mantidos)``.
+    """
     modelos = _modelos_do_escopo(plano.escopo)
-    removidos = 0
+    removidos = mantidos = 0
     with transaction.atomic():
         chaves = _chaves_do_backup(plano.fixture.objetos)
         for modelo in modelos:
@@ -409,7 +452,10 @@ def _substituir_dados(plano: Plano, caminho_fixture: Path) -> int:
             if not alvo.exists():
                 continue
             if plano.escopo != "completo":
-                _recusar_se_afeta_outros_modulos(alvo, plano.escopo)
+                usados = _usados_por_outros_modulos(alvo, plano.escopo)
+                if usados:
+                    mantidos += len(usados)
+                    alvo = alvo.exclude(pk__in=usados)
             removidos += alvo.count()
             alvo.delete()
 
@@ -419,23 +465,180 @@ def _substituir_dados(plano: Plano, caminho_fixture: Path) -> int:
             usuario_modelo = django_apps.get_model(settings.AUTH_USER_MODEL)
             if not usuario_modelo._base_manager.filter(is_superuser=True, is_active=True).exists():
                 raise RestauracaoRecusada("A restauração deixaria o sistema sem nenhum superusuário ativo.")
-    return removidos
+    return removidos, mantidos
 
 
-def _recusar_se_afeta_outros_modulos(queryset, escopo: str) -> None:
-    """Num backup de módulo, apagar algo não pode tocar dados de outro módulo."""
+def _apps_afetados(queryset, escopo: str) -> set[str]:
+    """Apps (fora do escopo) que seriam apagados/alterados ao apagar ``queryset``."""
     collector = Collector(using=router.db_for_write(queryset.model))
     collector.collect(queryset)
     afetados = {modelo._meta.app_label for modelo in collector.data}
     afetados |= {qs.model._meta.app_label for qs in collector.fast_deletes}
     afetados |= {campo.model._meta.app_label for (campo, _valor) in collector.field_updates}
     # "backup" (histórico local) e "admin" (log do admin) não são dados de módulo.
-    afetados -= {escopo, "backup", "admin"}
-    if afetados:
-        raise RestauracaoRecusada(
-            "Substituir este módulo apagaria ou alteraria dados de outros módulos "
-            f"({', '.join(sorted(afetados))}). Use um backup completo."
+    return afetados - {escopo, "backup", "admin"}
+
+
+def _usados_por_outros_modulos(queryset, escopo: str) -> set:
+    """PKs que NÃO podem ser apagados por um backup de módulo (outros módulos os usam).
+
+    Num backup de módulo, apagar algo nunca pode apagar ou alterar dados de
+    outro módulo: esses registros são mantidos como estão.
+    """
+    if not _apps_afetados(queryset, escopo):
+        return set()
+    modelo = queryset.model
+    return {
+        obj.pk
+        for obj in queryset.iterator()
+        if _apps_afetados(modelo._base_manager.filter(pk=obj.pk), escopo)
+    }
+
+
+# ---------------------------------------------------------------------------
+# Portabilidade entre instalações
+# ---------------------------------------------------------------------------
+def _chave_natural_do_fixture(modelo, campos: dict):
+    """Chave natural de um objeto do fixture (ex.: e-mail do usuário), se houver."""
+    if not hasattr(modelo, "natural_key"):
+        return None
+    simples = {}
+    for nome, valor in campos.items():
+        try:
+            campo = modelo._meta.get_field(nome)
+        except FieldDoesNotExist:
+            continue
+        if campo.concrete and not campo.is_relation:
+            simples[campo.attname] = valor
+    try:
+        return tuple(modelo(**simples).natural_key())
+    except Exception:
+        return None
+
+
+def ajustar_referencias(objetos: list[dict], aplicar: bool, escopo: str) -> Counter:
+    """Desvincula referências a registros que não existem no destino.
+
+    Uma referência é "ausente" quando o registro apontado não está no backup
+    nem existe nesta instalação. Se o campo aceita vazio, ela fica vazia (ou é
+    removida da lista, em muitos-para-muitos); se for obrigatória, a
+    restauração é recusada com uma mensagem clara. Retorna a contagem de
+    referências desvinculadas por tipo de dado apontado.
+
+    Para os tipos de dado do próprio escopo, só vale o que está no backup: o
+    que existe hoje e não está nele será apagado pela substituição.
+    """
+    substituidos = set(_modelos_do_escopo(escopo))
+    presentes: dict = {}
+    for obj in objetos:
+        modelo = django_apps.get_model(obj["model"])
+        conjunto = presentes.setdefault(modelo, set())
+        if obj.get("pk") is not None:
+            conjunto.add(("pk", str(obj["pk"])))
+        natural = _chave_natural_do_fixture(modelo, obj["fields"])
+        if natural is not None:
+            conjunto.add(("nk", natural))
+
+    cache_existe: dict = {}
+
+    def existe(alvo, valor) -> bool:
+        if isinstance(valor, list):
+            chave = ("nk", tuple(valor))
+        else:
+            chave = ("pk", str(valor))
+        if chave in presentes.get(alvo, set()):
+            return True
+        if alvo in substituidos:
+            return False
+        if (alvo, chave) not in cache_existe:
+            try:
+                if chave[0] == "nk":
+                    alvo._default_manager.get_by_natural_key(*valor)
+                    cache_existe[(alvo, chave)] = True
+                else:
+                    cache_existe[(alvo, chave)] = alvo._base_manager.filter(pk=valor).exists()
+            except Exception:
+                cache_existe[(alvo, chave)] = False
+        return cache_existe[(alvo, chave)]
+
+    desvinculadas: Counter = Counter()
+    for obj in objetos:
+        modelo = django_apps.get_model(obj["model"])
+        for nome, valor in list(obj["fields"].items()):
+            if valor is None or valor == []:
+                continue
+            try:
+                campo = modelo._meta.get_field(nome)
+            except FieldDoesNotExist:
+                continue
+            if not (campo.is_relation and campo.concrete and campo.related_model):
+                continue
+            alvo = campo.related_model
+            rotulo = alvo._meta.label_lower
+            if campo.many_to_many:
+                validos = [v for v in valor if existe(alvo, v)]
+                if len(validos) != len(valor):
+                    desvinculadas[rotulo] += len(valor) - len(validos)
+                    if aplicar:
+                        obj["fields"][nome] = validos
+            elif not existe(alvo, valor):
+                if not campo.null:
+                    raise PacoteInvalido(
+                        f"O backup depende de um registro que não existe nesta instalação "
+                        f"({obj['model']} → {rotulo}). Restaure antes o backup completo ou o módulo de origem."
+                    )
+                desvinculadas[rotulo] += 1
+                if aplicar:
+                    obj["fields"][nome] = None
+    return desvinculadas
+
+
+def tratar_segredos(objetos: list[dict], aplicar: bool) -> int:
+    """Conta (e, se ``aplicar``, esvazia) segredos que a chave local não decifra.
+
+    Segredos (campos ``*_criptografada``) cifrados com a chave de outra
+    instalação não podem ser lidos aqui. Esvaziá-los faz a tela mostrar "não
+    configurado" (em vez de parecer configurado e falhar no uso).
+    """
+    from apps.nucleo.criptografia import descriptografar
+
+    ilegiveis = 0
+    for obj in objetos:
+        for nome, valor in list(obj["fields"].items()):
+            if not nome.endswith("_criptografada") or not isinstance(valor, str) or not valor:
+                continue
+            try:
+                descriptografar(valor)
+            except Exception:
+                ilegiveis += 1
+                if aplicar:
+                    obj["fields"][nome] = ""
+    return ilegiveis
+
+
+def analisar_portabilidade(plano: Plano) -> dict:
+    """Avisos sobre o que muda ao restaurar este backup NESTA instalação."""
+    avisos: list[str] = []
+    desvinculadas = ajustar_referencias(plano.fixture.objetos, aplicar=False, escopo=plano.escopo)
+    for rotulo, qtd in sorted(desvinculadas.items()):
+        nome = "usuário(s)" if rotulo == settings.AUTH_USER_MODEL.lower() else rotulo
+        avisos.append(
+            f"{qtd} referência(s) a {nome} que não existem nesta instalação ficarão vazias "
+            "(ex.: autor ou responsável)."
         )
+    segredos = tratar_segredos(plano.fixture.objetos, aplicar=False)
+    if segredos:
+        avisos.append(
+            f"{segredos} segredo(s) (senha SMTP, chaves de API, credenciais SSH) foram cifrados com a chave "
+            "de outra instalação e ficarão vazios: recadastre-os depois (ou use a mesma "
+            "PROSPECTA_FERNET_KEY da origem)."
+        )
+    usuarios = sorted(
+        o["fields"].get("email", "")
+        for o in plano.fixture.objetos
+        if o["model"].lower() == settings.AUTH_USER_MODEL.lower() and o["fields"].get("is_active", True)
+    )[:1000]
+    return {"avisos": avisos, "usuarios": usuarios}
 
 
 def _restaurar_midias(conteudo: seguranca.ConteudoZip, nomes: list[str]) -> int:

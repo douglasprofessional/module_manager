@@ -17,6 +17,17 @@ from apps.backup.models import Backup
 from apps.backup.services import backup_service
 
 
+def opcoes_modulo() -> list[tuple[str, str]]:
+    """Módulos que podem ter backup próprio: só os RESTAURÁVEIS.
+
+    O histórico do próprio módulo de Backup fica de fora: um arquivo dele nunca
+    poderia ser restaurado (e todo backup gerado tem de ser utilizável).
+    """
+    from apps.backup.services.seguranca import APPS_DESCARTADOS
+
+    return [(app, rotulo) for app, rotulo in backup_service.modulos_disponiveis() if app not in APPS_DESCARTADOS]
+
+
 class BackupForm(forms.Form):
     """Escolhe o tipo, o escopo (quando módulo) e se inclui a mídia."""
 
@@ -38,7 +49,7 @@ class BackupForm(forms.Form):
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        opcoes = backup_service.modulos_disponiveis()
+        opcoes = opcoes_modulo()
         self.fields["escopo"].choices = [("", _("Selecione um módulo"))] + list(opcoes)
 
     def clean(self) -> dict:
@@ -48,7 +59,7 @@ class BackupForm(forms.Form):
         escopo = (dados.get("escopo") or "").strip()
 
         if tipo == Backup.Tipo.MODULO:
-            allowlist = {app_label for app_label, _rotulo in backup_service.modulos_disponiveis()}
+            allowlist = {app_label for app_label, _rotulo in opcoes_modulo()}
             if not escopo or escopo not in allowlist:
                 self.add_error(
                     "escopo",

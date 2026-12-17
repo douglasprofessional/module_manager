@@ -136,3 +136,4 @@
 }
 .backup-descartados { margin-top: 10px; }
 .backup-excluir-envio { margin-top: 16px; }
+.backup-motivo { display: block; max-width: 260px; margin-top: 4px; font-size: 12px; line-height: 1.4; }
