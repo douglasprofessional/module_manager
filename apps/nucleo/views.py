@@ -26,6 +26,7 @@ from apps.contas.decorators import admin_requerido
 from .forms import ConfiguracaoSistemaForm
 from .models import ConfiguracaoSistema, ModuloEstado, Tema
 from .modulos import registro
+from .rede import obter_ip_cliente
 
 logger = logging.getLogger("modulos.nucleo.views")
 
@@ -65,7 +66,7 @@ def _auditar(request: HttpRequest, acao: str, objeto: str = "") -> None:
             usuario=request.user if request.user.is_authenticated else None,
             acao=acao,
             objeto_repr=(objeto or "")[:255],
-            ip=(request.META.get("REMOTE_ADDR") or None),
+            ip=(obter_ip_cliente(request) or None),
         )
     except Exception:
         logger.exception("Falha ao auditar ação '%s'.", acao)

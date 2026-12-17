@@ -73,8 +73,10 @@ CHARGES_PER_PAGE = getattr(settings, "CHARGES_PER_PAGE", 20)
 # Auxiliares
 # ---------------------------------------------------------------------------
 def _ip(request: HttpRequest) -> str | None:
-    """IP do cliente (REMOTE_ADDR); nao confia em cabecalhos de proxy."""
-    return request.META.get("REMOTE_ADDR") or None
+    """IP do cliente (considera TRUSTED_PROXY_COUNT; ver apps.nucleo.rede)."""
+    from apps.nucleo.rede import obter_ip_cliente
+
+    return obter_ip_cliente(request) or None
 
 
 def _auditar(request: HttpRequest, acao: str, objeto: str = "") -> None:
@@ -141,8 +143,12 @@ def painel(request: HttpRequest) -> HttpResponse:
     clientes = filter_customers(
         clientes, referencia=referencia, coupon_id=cupom_id, aplicacao=aplicacao
     )
-    clientes = prefetch_month_assignments(clientes, referencia).annotate(
-        total_aplicacoes=Count("assignments", distinct=True)
+    # order_by explícito: com annotate (GROUP BY) o Django ignora Meta.ordering,
+    # e a paginação sem ordem estável repete/omite clientes entre páginas.
+    clientes = (
+        prefetch_month_assignments(clientes, referencia)
+        .annotate(total_aplicacoes=Count("assignments", distinct=True))
+        .order_by("full_name", "pk")
     )
 
     paginador = Paginator(clientes, CUSTOMERS_PER_PAGE)

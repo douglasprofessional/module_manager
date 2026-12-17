@@ -52,6 +52,11 @@ ALLOWED_HOSTS = config(
 )
 CSRF_TRUSTED_ORIGINS = config("CSRF_TRUSTED_ORIGINS", default="", cast=Csv())
 
+# Quantos proxies confiáveis (que anexam ao X-Forwarded-For) ficam entre o
+# cliente e o Gunicorn: 0 = nenhum (usa REMOTE_ADDR); 1 = Nginx do compose;
+# 2 = proxy TLS externo + Nginx. Usado no throttling de login e na auditoria.
+TRUSTED_PROXY_COUNT = config("TRUSTED_PROXY_COUNT", default=0, cast=int)
+
 # Prefixo do admin do Django
 DJANGO_ADMIN_URL = config("DJANGO_ADMIN_URL", default="admin/")
 

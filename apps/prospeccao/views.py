@@ -102,8 +102,10 @@ def _opcoes_problema() -> list[tuple[str, str]]:
 
 
 def _ip(request: HttpRequest) -> str | None:
-    """IP do cliente (REMOTE_ADDR); não confia em cabeçalhos de proxy."""
-    return request.META.get("REMOTE_ADDR") or None
+    """IP do cliente (considera TRUSTED_PROXY_COUNT; ver apps.nucleo.rede)."""
+    from apps.nucleo.rede import obter_ip_cliente
+
+    return obter_ip_cliente(request) or None
 
 
 def _auditar(request: HttpRequest, acao: str, objeto: str = "") -> None:

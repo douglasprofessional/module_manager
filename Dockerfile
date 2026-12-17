@@ -40,7 +40,10 @@ USER app
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5     CMD curl -fsS -o /dev/null -H "X-Forwarded-Proto: https" http://localhost:8000/contas/entrar/ || exit 1
+# Host = 1º item de ALLOWED_HOSTS (com DEBUG=0, "localhost" daria 400).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 \
+    CMD h="${ALLOWED_HOSTS%%,*}"; h="${h#.}"; [ -z "$h" ] || [ "$h" = "*" ] && h=localhost; \
+        curl -fsS -o /dev/null -H "Host: $h" -H "X-Forwarded-Proto: https" http://localhost:8000/contas/entrar/ || exit 1
 
 # tini garante o encerramento correto de sinais (PID 1).
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

@@ -25,6 +25,7 @@ from apps.contas.decorators import admin_requerido
 from apps.contas.forms import AlterarSenhaForm, LoginForm, PerfilForm
 from apps.contas.middleware import InatividadeSessaoMiddleware
 from apps.contas.models import Usuario
+from apps.nucleo.rede import obter_ip_cliente
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +44,8 @@ TEMPLATE_LOGIN = "contas/login.html"
 
 # --- Helpers ----------------------------------------------------------------
 def _obter_ip(request: HttpRequest) -> str:
-    """IP do cliente. Usa REMOTE_ADDR (não confiar em cabeçalhos de proxy)."""
-    return request.META.get("REMOTE_ADDR", "") or ""
+    """IP do cliente (considera TRUSTED_PROXY_COUNT; ver apps.nucleo.rede)."""
+    return obter_ip_cliente(request)
 
 
 def _chave_throttle(ip: str, email: str) -> str:

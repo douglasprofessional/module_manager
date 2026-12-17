@@ -46,7 +46,9 @@ DIMS = [("seo", "SEO"), ("geo", "GEO"), ("accessibility", "Acessibilidade")]
 # Auditoria (best-effort — nunca quebra a view)
 # --------------------------------------------------------------------------- #
 def _ip(request: HttpRequest) -> str | None:
-    return request.META.get("REMOTE_ADDR") or None
+    from apps.nucleo.rede import obter_ip_cliente
+
+    return obter_ip_cliente(request) or None
 
 
 def _auditar(request: HttpRequest, acao: str, objeto: str = "") -> None:

@@ -43,6 +43,8 @@ services:
       CACHE_BACKEND: ${CACHE_BACKEND:-redis}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/1}
       DJANGO_ADMIN_URL: ${DJANGO_ADMIN_URL:-admin/}
+      # 1 = só o Nginx abaixo; use 2 se houver um proxy TLS externo na frente.
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
       modulos_FERNET_KEY: ${modulos_FERNET_KEY:-}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
       GOOGLE_PAGESPEED_API_KEY: ${GOOGLE_PAGESPEED_API_KEY:-}
@@ -61,7 +63,9 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/contas/entrar/ >/dev/null || exit 1"]
+      # Usa o 1º host de ALLOWED_HOSTS (sem o "." de curinga) e simula o proxy
+      # HTTPS: com DEBUG=0, Host "localhost" daria 400 (DisallowedHost).
+      test: ["CMD-SHELL", "h=$${ALLOWED_HOSTS%%,*}; h=$${h#.}; [ -z \"$$h\" ] || [ \"$$h\" = '*' ] && h=localhost; curl -fsS -o /dev/null -H \"Host: $$h\" -H 'X-Forwarded-Proto: https' http://localhost:8000/contas/entrar/ || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5

@@ -235,11 +235,13 @@ def enviar_campanha(campanha) -> dict:
         intervalo = _intervalo_entre_envios()
 
         for indice, contato in enumerate(destinatarios):
-            link = _link_descadastro(contato)
-            assunto = render_personalizado(campanha.assunto, contato, link, html=False)
-            texto = render_personalizado(corpo_texto_base, contato, link, html=False)
-            corpo_html = render_personalizado(campanha.corpo_html, contato, link, html=True)
             try:
+                # Personalização dentro do try: um contato com dados que quebram o
+                # template vira FALHA dele, sem abortar o restante do lote.
+                link = _link_descadastro(contato)
+                assunto = render_personalizado(campanha.assunto, contato, link, html=False)
+                texto = render_personalizado(corpo_texto_base, contato, link, html=False)
+                corpo_html = render_personalizado(campanha.corpo_html, contato, link, html=True)
                 mensagem = EmailMultiAlternatives(
                     assunto,
                     texto,
@@ -289,6 +291,12 @@ def enviar_campanha(campanha) -> dict:
                 conexao.close()
             except Exception:  # pragma: no cover - fechamento best-effort
                 pass
+
+    # Falha geral (ex.: conexão SMTP caiu no meio do lote): quem não foi
+    # processado também conta como falha, para a campanha não ficar "ENVIADA"
+    # quando parte dos destinatários nunca recebeu nada.
+    if erro_geral:
+        falhas = total - enviados
 
     campanha.total_destinatarios = total
     campanha.total_enviados = enviados
