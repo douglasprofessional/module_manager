@@ -58,3 +58,89 @@ class BackupForm(forms.Form):
                     ),
                 )
         return dados
+
+
+# ---------------------------------------------------------------------------
+# Restauração (envio de um backup baixado)
+# ---------------------------------------------------------------------------
+FRASE_CONFIRMACAO = "RESTAURAR"
+EXTENSOES_ENVIO = (".zip", ".json.gz")
+
+
+def limite_envio_bytes() -> int:
+    from django.conf import settings
+
+    return int(getattr(settings, "BACKUP_UPLOAD_MAX_MB", 500)) * 1024 * 1024
+
+
+class EnvioBackupForm(forms.Form):
+    """Recebe o arquivo de backup (.zip ou .json.gz antigo) para validação."""
+
+    arquivo = forms.FileField(
+        label=_("Arquivo de backup"),
+        widget=forms.ClearableFileInput(attrs={"accept": ".zip,.gz", "class": "campo__entrada"}),
+    )
+
+    def clean_arquivo(self):
+        arquivo = self.cleaned_data["arquivo"]
+        nome = (arquivo.name or "").lower()
+        if not nome.endswith(EXTENSOES_ENVIO):
+            raise forms.ValidationError(
+                _("Envie um arquivo .zip (ou .json.gz de versões antigas) gerado pelo módulo de Backup."),
+                code="extensao",
+            )
+        if not arquivo.size:
+            raise forms.ValidationError(_("O arquivo está vazio."), code="vazio")
+        if arquivo.size > limite_envio_bytes():
+            raise forms.ValidationError(
+                _("O arquivo passa do limite de %(mb)s MB.") % {"mb": limite_envio_bytes() // (1024 * 1024)},
+                code="tamanho",
+            )
+        return arquivo
+
+
+class ConfirmarRestauracaoForm(forms.Form):
+    """Confirmação forte: senha atual + frase digitada + ciência dos riscos."""
+
+    senha = forms.CharField(
+        label=_("Sua senha atual"),
+        strip=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "current-password", "class": "campo__entrada"}),
+    )
+    frase = forms.CharField(
+        label=_("Digite RESTAURAR para confirmar"),
+        widget=forms.TextInput(attrs={"autocomplete": "off", "class": "campo__entrada"}),
+    )
+    restaurar_midia = forms.BooleanField(
+        label=_("Restaurar também os arquivos de mídia (logo, fotos, imagens)"), required=False
+    )
+    ciente_nao_verificado = forms.BooleanField(
+        label=_(
+            "Entendo que a origem deste arquivo NÃO pôde ser verificada e que ele pode ter sido "
+            "alterado depois de baixado."
+        ),
+        required=False,
+    )
+
+    def __init__(self, *args, usuario=None, restauracao=None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.usuario = usuario
+        self.restauracao = restauracao
+        if not (restauracao and restauracao.total_midia):
+            del self.fields["restaurar_midia"]
+        if restauracao and restauracao.verificada:
+            del self.fields["ciente_nao_verificado"]
+        else:
+            self.fields["ciente_nao_verificado"].required = True
+
+    def clean_frase(self):
+        frase = (self.cleaned_data.get("frase") or "").strip()
+        if frase != FRASE_CONFIRMACAO:
+            raise forms.ValidationError(_("Digite exatamente RESTAURAR."), code="frase")
+        return frase
+
+    def clean_senha(self):
+        senha = self.cleaned_data.get("senha") or ""
+        if not (self.usuario and self.usuario.check_password(senha)):
+            raise forms.ValidationError(_("Senha incorreta."), code="senha")
+        return senha

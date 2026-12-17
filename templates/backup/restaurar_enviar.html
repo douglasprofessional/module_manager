@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% load static nucleo_extras %}
+{% comment %}
+Envio de um backup baixado para restauração.
+Contexto: ``form`` (EnvioBackupForm) e ``limite_mb``.
+O envio só grava e valida o arquivo: nada é restaurado sem a confirmação forte.
+{% endcomment %}
+
+{% block titulo %}{% texto "backup.restaurar.titulo" %}{% endblock %}
+{% block subtitulo %}{% texto "backup.restaurar.subtitulo" %}{% endblock %}
+
+{% block css_extra %}<link rel="stylesheet" href="{% static 'backup/backup.css' %}">{% endblock %}
+
+{% block acoes_topo %}
+  <a class="botao botao--suave" href="{% url 'backup:lista' %}">
+    {% include "parciais/_icones.html" with nome_icone="seta-esquerda" only %}
+    <span>Voltar</span>
+  </a>
+{% endblock %}
+
+{% block conteudo %}
+<div class="painel">
+  <div class="grade grade--dois-um">
+
+    <section class="cartao" aria-labelledby="r-enviar">
+      <header class="cartao__cabecalho"><h2 class="cartao__titulo" id="r-enviar">{% texto "backup.restaurar.enviar_titulo" %}</h2></header>
+
+      <form class="formulario" method="post" enctype="multipart/form-data" action="{% url 'backup:restaurar' %}" novalidate>
+        {% csrf_token %}
+        <div class="campo-grupo">
+          <label class="campo__rotulo" for="{{ form.arquivo.id_for_label }}">{{ form.arquivo.label }}</label>
+          {{ form.arquivo }}
+          <p class="campo__ajuda">Arquivo <code>.zip</code> baixado deste módulo (ou <code>.json.gz</code> de versões antigas). Máximo {{ limite_mb }} MB.</p>
+          {% for erro in form.arquivo.errors %}<p class="campo__erro">{{ erro }}</p>{% endfor %}
+        </div>
+        <button type="submit" class="botao botao--primario botao--bloco">Enviar e validar</button>
+      </form>
+    </section>
+
+    <section class="cartao cartao--destaque" aria-labelledby="r-como">
+      <header class="cartao__cabecalho"><h2 class="cartao__titulo" id="r-como">{% texto "backup.restaurar.como_titulo" %}</h2></header>
+      <ol class="backup-passos">
+        <li><strong>Validação:</strong> o arquivo é conferido (estrutura, assinatura digital, tamanho e tipos de dado). Nada é alterado nesta etapa.</li>
+        <li><strong>Conferência:</strong> você vê o que o backup contém e se a origem foi verificada.</li>
+        <li><strong>Confirmação:</strong> exige a sua senha atual e a palavra <code>RESTAURAR</code>.</li>
+        <li><strong>Segurança:</strong> antes de restaurar, o sistema gera um backup completo do estado atual.</li>
+        <li><strong>Restauração:</strong> os dados do escopo ficam idênticos aos do backup, numa única operação (se algo falhar, nada muda).</li>
+      </ol>
+      <p class="destaque__texto texto-fraco">
+        O log de auditoria nunca é apagado nem sobrescrito. O dump nativo do banco que vier no pacote não é usado pela tela.
+      </p>
+    </section>
+
+  </div>
+</div>
+{% endblock %}

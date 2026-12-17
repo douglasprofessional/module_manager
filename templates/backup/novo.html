@@ -46,14 +46,14 @@ sem JavaScript inline — respeitando a CSP ``script-src 'self'``. Sem suporte a
           {% for erro in form.tipo.errors %}<p class="campo__erro">{{ erro }}</p>{% endfor %}
         </fieldset>
 
-        <div class="campo campo-escopo">
+        <div class="campo-grupo campo-escopo">
           <label class="campo__rotulo" for="{{ form.escopo.id_for_label }}">{{ form.escopo.label }}</label>
           {{ form.escopo }}
-          <p class="campo__ajuda">Aplicável ao backup por módulo (fixture restaurável com loaddata).</p>
+          <p class="campo__ajuda">Aplicável ao backup por módulo.</p>
           {% for erro in form.escopo.errors %}<p class="campo__erro">{{ erro }}</p>{% endfor %}
         </div>
 
-        <div class="campo campo-media">
+        <div class="campo-grupo campo-media">
           <label class="campo-check">
             {{ form.incluir_media }}
             <span>{{ form.incluir_media.label }}</span>
@@ -70,9 +70,8 @@ sem JavaScript inline — respeitando a CSP ``script-src 'self'``. Sem suporte a
     <section class="cartao cartao--destaque" aria-labelledby="b-dica">
       <header class="cartao__cabecalho"><h2 class="cartao__titulo" id="b-dica">{% texto "backup.novo.tipos_titulo" %}</h2></header>
       <p class="destaque__texto">
-        <strong>Módulo</strong>: exporta os dados de um app como <em>fixture</em>
-        Django (<code>.json.gz</code>). Restaure com
-        <code>manage.py loaddata</code> após descompactar.
+        <strong>Módulo</strong>: exporta os dados de um módulo num <code>.zip</code>
+        assinado, restaurável pela tela “Restaurar backup”.
       </p>
       <p class="destaque__texto">
         <strong>Completo</strong>: gera um <code>.zip</code> com o fixture de
@@ -85,8 +84,9 @@ sem JavaScript inline — respeitando a CSP ``script-src 'self'``. Sem suporte a
         (<code>MIGRACAO-EASYPANEL.md</code>).
       </p>
       <p class="destaque__texto">
-        A restauração não é feita pela interface (por segurança). Os arquivos
-        ficam num diretório privado; o download passa por uma view protegida.
+        Os backups são gerados em segundo plano e ficam num diretório privado; o
+        download passa por uma view protegida (somente superusuários). Sessões de
+        login nunca entram no backup.
       </p>
     </section>
 

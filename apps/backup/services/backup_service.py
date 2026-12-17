@@ -16,6 +16,10 @@ Regras de segurança aplicadas aqui:
   (não incluímos ``stderr`` do ``pg_dump``, que poderia vazar dados de conexão).
 - Cada etapa do backup completo é tolerante a falhas: uma etapa que falha vira
   um aviso na mensagem, sem abortar as demais.
+- Todo pacote é um ``.zip`` ASSINADO (``manifesto.json`` + ``manifesto.sig``,
+  ver ``seguranca.py``): a restauração pela tela consegue provar que o arquivo
+  foi gerado aqui e não foi alterado depois de baixado.
+- Sessões (tokens de login) nunca entram no backup.
 """
 from __future__ import annotations
 
@@ -26,15 +30,17 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import time
 import uuid
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from django.conf import settings
 from django.core.management import call_command
 from django.utils import timezone
 
 from apps.backup.models import Backup
+from apps.backup.services.seguranca import EscritorZipAssinado
 from apps.nucleo.modulos import registro
 
 logger = logging.getLogger("modulos.backup.services")
@@ -45,8 +51,14 @@ APPS_NUCLEO: list[tuple[str, str]] = [
     ("nucleo", "Núcleo (contas/usuários e auditoria)"),
 ]
 
-# No backup completo excluímos estes apps para uma restauração limpa (loaddata).
-EXCLUIR_COMPLETO: list[str] = ["contenttypes", "auth.permission"]
+# No backup completo excluímos estes apps para uma restauração limpa (loaddata):
+# contenttypes/permissões são recriados pelas migrações; sessões são tokens de
+# login (nunca devem viajar num backup); o app backup é o histórico local.
+EXCLUIR_COMPLETO: list[str] = ["contenttypes", "auth.permission", "sessions", "backup"]
+
+# Arquivos temporários (.tmp_*) mais velhos que isto são órfãos de execuções
+# interrompidas e podem ser removidos.
+IDADE_TEMPORARIO_ORFAO = 6 * 3600
 
 # Teto de tempo para o pg_dump (segundos) — evita processo pendurado.
 TIMEOUT_PGDUMP = 1800
@@ -59,10 +71,25 @@ _BLOCO = 64 * 1024
 # Auxiliares internos
 # ---------------------------------------------------------------------------
 def _diretorio_saida() -> Path:
-    """Retorna o diretório de backups garantindo que ele exista."""
+    """Retorna o diretório de backups garantindo que ele exista (e limpo de órfãos)."""
     diretorio = Path(settings.BACKUPS_DIR)
     diretorio.mkdir(parents=True, exist_ok=True)
+    _limpar_temporarios_orfaos(diretorio)
     return diretorio
+
+
+def _limpar_temporarios_orfaos(diretorio: Path) -> None:
+    """Remove ``.tmp_*`` antigos deixados por execuções interrompidas."""
+    limite = time.time() - IDADE_TEMPORARIO_ORFAO
+    try:
+        for temporario in diretorio.glob(".tmp_*"):
+            try:
+                if temporario.is_file() and temporario.stat().st_mtime < limite:
+                    temporario.unlink()
+            except OSError:
+                continue
+    except OSError:
+        logger.debug("Não foi possível varrer temporários órfãos.")
 
 
 def _carimbo() -> str:
@@ -137,19 +164,20 @@ def _rotulo_do_app(app_label: str) -> str | None:
 # Backup por módulo (fixture .json.gz)
 # ---------------------------------------------------------------------------
 def backup_modulo(app_label: str, criado_por=None) -> Backup:
-    """Gera um backup dos dados de UM módulo como fixture Django (``.json.gz``).
+    """Gera um backup dos dados de UM módulo: ``.zip`` assinado com o fixture.
 
     Valida ``app_label`` contra a allowlist (levanta ``ValueError`` se estiver
-    fora). O arquivo é um ``dumpdata`` com chaves naturais, restaurável com
-    ``manage.py loaddata``.
+    fora). Dentro do zip, ``dados/<app>.json.gz`` é um ``dumpdata`` com chaves
+    naturais (restaurável pela tela ou com ``manage.py loaddata``).
     """
     rotulo = _rotulo_do_app(app_label)
     if rotulo is None:
         raise ValueError(f"App '{app_label}' fora da allowlist de backup.")
 
     diretorio = _diretorio_saida()
-    nome_arquivo = f"modulo_{app_label}_{_carimbo()}.json.gz"
+    nome_arquivo = f"modulo_{app_label}_{_carimbo()}.zip"
     caminho = diretorio / nome_arquivo
+    temporario = diretorio / f".tmp_mod_{uuid.uuid4().hex}.json.gz"
 
     backup = Backup.objects.create(
         tipo=Backup.Tipo.MODULO,
@@ -162,7 +190,7 @@ def backup_modulo(app_label: str, criado_por=None) -> Backup:
     )
 
     try:
-        with gzip.open(caminho, "wt", encoding="utf-8") as saida:
+        with gzip.open(temporario, "wt", encoding="utf-8") as saida:
             call_command(
                 "dumpdata",
                 app_label,
@@ -172,13 +200,17 @@ def backup_modulo(app_label: str, criado_por=None) -> Backup:
                 use_natural_primary_keys=True,
                 stdout=saida,
             )
+        with zipfile.ZipFile(caminho, "w", compression=zipfile.ZIP_DEFLATED) as zip_saida:
+            pacote = EscritorZipAssinado(zip_saida)
+            pacote.write(temporario, f"dados/{app_label}.json.gz")
+            pacote.finalizar(tipo=Backup.Tipo.MODULO, escopo=app_label)
         backup.tamanho_bytes = caminho.stat().st_size
         backup.checksum_sha256 = _checksum_sha256(caminho)
         backup.status = Backup.Status.CONCLUIDO
         backup.concluido_em = timezone.now()
         backup.mensagem = (
-            f"Fixture do módulo '{rotulo}' ({app_label}) gerada. "
-            "Restaure com: manage.py loaddata <arquivo> (após descompactar o .gz)."
+            f"Backup do módulo '{rotulo}' ({app_label}) gerado e assinado. "
+            "Restaure pela tela \"Restaurar backup\"."
         )
         backup.save()
         logger.info("Backup de módulo concluído: %s (%s).", app_label, nome_arquivo)
@@ -189,6 +221,8 @@ def backup_modulo(app_label: str, criado_por=None) -> Backup:
         backup.tamanho_bytes = 0
         backup.mensagem = f"Erro ao gerar o backup do módulo: {exc.__class__.__name__}."
         backup.save()
+    finally:
+        _remover_silencioso(temporario)
 
     return backup
 
@@ -228,10 +262,12 @@ def backup_completo(incluir_media: bool = False, criado_por=None) -> Backup:
 
     try:
         with zipfile.ZipFile(caminho, "w", compression=zipfile.ZIP_DEFLATED) as zip_saida:
-            _incluir_dados(zip_saida, diretorio, incluidos, avisos)
-            _incluir_banco(zip_saida, diretorio, incluidos, avisos)
+            pacote = EscritorZipAssinado(zip_saida)
+            _incluir_dados(pacote, diretorio, incluidos, avisos)
+            _incluir_banco(pacote, diretorio, incluidos, avisos)
             if incluir_media:
-                _incluir_media(zip_saida, incluidos, avisos)
+                _incluir_media(pacote, incluidos, avisos)
+            pacote.finalizar(tipo=Backup.Tipo.COMPLETO, escopo="completo")
 
         backup.tamanho_bytes = caminho.stat().st_size
         backup.checksum_sha256 = _checksum_sha256(caminho)
@@ -261,7 +297,7 @@ def _montar_mensagem(incluidos: list[str], avisos: list[str]) -> str:
     return " ".join(partes) or "Backup completo gerado."
 
 
-def _incluir_dados(zip_saida: zipfile.ZipFile, diretorio: Path, incluidos: list[str], avisos: list[str]) -> None:
+def _incluir_dados(zip_saida: EscritorZipAssinado, diretorio: Path, incluidos: list[str], avisos: list[str]) -> None:
     """Adiciona ``dados/dados_completos.json.gz`` (fixture de todos os apps)."""
     temporario = diretorio / f".tmp_dados_{uuid.uuid4().hex}.json.gz"
     try:
@@ -275,7 +311,7 @@ def _incluir_dados(zip_saida: zipfile.ZipFile, diretorio: Path, incluidos: list[
                 exclude=EXCLUIR_COMPLETO,
                 stdout=saida,
             )
-        zip_saida.write(temporario, arcname="dados/dados_completos.json.gz")
+        zip_saida.write(temporario, "dados/dados_completos.json.gz")
         incluidos.append("dados (fixture de todos os apps)")
     except Exception:
         logger.exception("Falha ao exportar os dados completos (dumpdata).")
@@ -284,7 +320,7 @@ def _incluir_dados(zip_saida: zipfile.ZipFile, diretorio: Path, incluidos: list[
         _remover_silencioso(temporario)
 
 
-def _incluir_banco(zip_saida: zipfile.ZipFile, diretorio: Path, incluidos: list[str], avisos: list[str]) -> None:
+def _incluir_banco(zip_saida: EscritorZipAssinado, diretorio: Path, incluidos: list[str], avisos: list[str]) -> None:
     """Adiciona o dump nativo do banco sob ``banco/`` quando possível."""
     config = settings.DATABASES.get("default", {})
     engine = (config.get("ENGINE") or "").lower()
@@ -318,7 +354,7 @@ def _incluir_banco_sqlite(zip_saida, diretorio, config, incluidos, avisos) -> No
                 conexao_destino.close()
         finally:
             conexao_origem.close()
-        zip_saida.write(temporario, arcname="banco/db.sqlite3")
+        zip_saida.write(temporario, "banco/db.sqlite3")
         incluidos.append("banco (sqlite)")
     except Exception:
         logger.exception("Falha ao copiar o banco sqlite para o backup.")
@@ -368,7 +404,7 @@ def _incluir_banco_postgres(zip_saida, diretorio, config, incluidos, avisos) -> 
             capture_output=True,
             timeout=TIMEOUT_PGDUMP,
         )
-        zip_saida.write(temporario, arcname="banco/postgres.dump")
+        zip_saida.write(temporario, "banco/postgres.dump")
         incluidos.append("banco (postgres/pg_dump)")
     except FileNotFoundError:
         avisos.append("pg_dump não encontrado; banco não incluído.")
@@ -420,15 +456,20 @@ def backup_easypanel(incluir_media: bool = True, criado_por=None) -> Backup:
 
     try:
         with zipfile.ZipFile(caminho, "w", compression=zipfile.ZIP_DEFLATED) as zip_saida:
-            _incluir_banco(zip_saida, diretorio, incluidos, avisos)
-            _incluir_dados(zip_saida, diretorio, incluidos, avisos)
+            pacote = EscritorZipAssinado(zip_saida)
+            _incluir_banco(pacote, diretorio, incluidos, avisos)
+            _incluir_dados(pacote, diretorio, incluidos, avisos)
             if incluir_media:
-                _incluir_media(zip_saida, incluidos, avisos)
-            # Manifesto + instruções + .env de exemplo (texto — sem segredos reais).
-            zip_saida.writestr("MIGRACAO-EASYPANEL.md", _instrucoes_easypanel())
-            zip_saida.writestr(".env.exemplo", _env_exemplo_easypanel())
-            zip_saida.writestr("manifesto.json", _manifesto_easypanel(incluidos))
+                _incluir_media(pacote, incluidos, avisos)
+            # Instruções + .env de exemplo (texto — sem segredos reais).
+            pacote.writestr("MIGRACAO-EASYPANEL.md", _instrucoes_easypanel())
+            pacote.writestr(".env.exemplo", _env_exemplo_easypanel())
             incluidos.append("manifesto + instruções + .env.exemplo")
+            pacote.finalizar(
+                tipo=Backup.Tipo.EASYPANEL,
+                escopo="completo",
+                extras=_extras_manifesto_easypanel(incluidos),
+            )
 
         backup.tamanho_bytes = caminho.stat().st_size
         backup.checksum_sha256 = _checksum_sha256(caminho)
@@ -448,22 +489,15 @@ def backup_easypanel(incluir_media: bool = True, criado_por=None) -> Backup:
     return backup
 
 
-def _manifesto_easypanel(incluidos: list[str]) -> str:
-    """Metadados do pacote (JSON legível). Sem segredos."""
-    import json
-
-    config = settings.DATABASES.get("default", {})
-    dados = {
-        "tipo": "migracao-easypanel",
-        "gerado_em": timezone.localtime().isoformat(),
-        "engine_banco": (config.get("ENGINE") or "").split(".")[-1],
+def _extras_manifesto_easypanel(incluidos: list[str]) -> dict:
+    """Campos extras do manifesto do pacote de migração. Sem segredos."""
+    return {
         "conteudo": incluidos,
         "observacao": (
             "Preserve modulos_FERNET_KEY e SECRET_KEY do servidor de ORIGEM no "
             "destino, senão segredos cifrados (ex.: senha SMTP) e sessões quebram."
         ),
     }
-    return json.dumps(dados, ensure_ascii=False, indent=2)
 
 
 def _env_exemplo_easypanel() -> str:
@@ -531,7 +565,7 @@ def _instrucoes_easypanel() -> str:
     )
 
 
-def _incluir_media(zip_saida: zipfile.ZipFile, incluidos: list[str], avisos: list[str]) -> None:
+def _incluir_media(zip_saida: EscritorZipAssinado, incluidos: list[str], avisos: list[str]) -> None:
     """Adiciona a árvore de ``MEDIA_ROOT`` sob ``media/`` se ela existir."""
     media_root_bruto = getattr(settings, "MEDIA_ROOT", "")
     if not media_root_bruto:
@@ -546,9 +580,10 @@ def _incluir_media(zip_saida: zipfile.ZipFile, incluidos: list[str], avisos: lis
     total = 0
     try:
         for arquivo in media_root.rglob("*"):
-            if arquivo.is_file():
+            # Links simbólicos poderiam puxar arquivos de FORA de MEDIA_ROOT.
+            if arquivo.is_file() and not arquivo.is_symlink():
                 relativo = arquivo.relative_to(media_root)
-                zip_saida.write(arquivo, arcname=str(Path("media") / relativo))
+                zip_saida.write(arquivo, (PurePosixPath("media") / relativo.as_posix()).as_posix())
                 total += 1
         if total:
             incluidos.append(f"mídia ({total} arquivo(s) de MEDIA_ROOT)")

@@ -22,7 +22,7 @@ logger = logging.getLogger("modulos.backup.modulo")
 
 @registro.registrar
 class ModuloBackup(ModuloBase):
-    """Módulo de backup: gera backups por módulo (fixtures) e completos."""
+    """Módulo de backup: gera backups assinados e restaura backups enviados."""
 
     slug = "backup"
     nome = texto("modulos.backup.nome")
@@ -36,13 +36,16 @@ class ModuloBackup(ModuloBase):
 
     def itens_menu(self, request) -> list[dict]:
         """Itens de sidebar do módulo (chaves EXATAS de ``ItemMenu``)."""
+        # O módulo inteiro é restrito a superusuários (ver apps.backup.views).
+        if not getattr(getattr(request, "user", None), "is_superuser", False):
+            return []
         rota_atual = self._rota_atual(request)
         return [
             {
                 "rotulo": texto("modulos.backup.menu.backup"),
                 "url": self._url_ou_hash("backup:lista"),
                 "icone": "backup",
-                "ativo": rota_atual in {"backup:lista", "backup:novo"},
+                "ativo": rota_atual.startswith("backup:"),
             }
         ]
 
@@ -51,6 +54,8 @@ class ModuloBackup(ModuloBase):
 
         Resiliente: qualquer falha resulta em lista vazia (o dashboard segue).
         """
+        if not getattr(getattr(request, "user", None), "is_superuser", False):
+            return []
         try:
             from apps.backup.models import Backup
 

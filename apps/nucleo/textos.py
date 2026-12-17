@@ -164,7 +164,7 @@ TEXTOS: dict[str, Any] = {
         },
         "backup": {
             "nome": "Backup",
-            "descricao": "Gera backups por módulo (fixtures) e backups completos (banco + conteúdos).",
+            "descricao": "Gera backups assinados (por módulo ou completos) e restaura backups enviados.",
             "menu": {"backup": "Backup"},
             "cards": {
                 "backups_rotulo": "Backups",
@@ -305,14 +305,27 @@ TEXTOS: dict[str, Any] = {
     "backup": {
         "lista": {
             "titulo": "Backup",
-            "subtitulo": "Gere e baixe backups por módulo (fixtures) ou completos (banco + conteúdos).",
+            "subtitulo": "Gere, baixe e restaure backups por módulo ou completos.",
             "backups_titulo": "Backups gerados",
+            "restauracoes_titulo": "Backups enviados para restauração",
         },
         "novo": {
             "titulo": "Novo backup",
-            "subtitulo": "Escolha o tipo e gere o backup. A execução é síncrona.",
+            "subtitulo": "Escolha o tipo e gere o backup. Ele é gerado em segundo plano.",
             "dados_titulo": "Dados do backup",
             "tipos_titulo": "Sobre os tipos",
+        },
+        "restaurar": {
+            "titulo": "Restaurar backup",
+            "subtitulo": "Envie um backup baixado deste sistema. Nada é alterado antes da sua confirmação.",
+            "enviar_titulo": "Enviar arquivo",
+            "como_titulo": "Como funciona",
+        },
+        "restauracao": {
+            "titulo": "Restauração",
+            "subtitulo": "Confira o conteúdo do backup e confirme a restauração.",
+            "conteudo_titulo": "Conteúdo do backup",
+            "confirmar_titulo": "Confirmar restauração",
         },
     },
     # ------------------------------------------------------------------

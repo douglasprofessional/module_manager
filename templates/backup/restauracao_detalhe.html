@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% load static nucleo_extras %}
+{% comment %}
+Detalhe de um backup enviado: status da validação, conteúdo e confirmação forte.
+Contexto: ``restauracao``, ``form`` (ConfirmarRestauracaoForm ou None),
+``contagem``/``descartados`` (listas de (modelo, qtd)), ``avisos``, ``total_objetos``.
+Enquanto valida/restaura, a página se atualiza sozinha (meta refresh, sem JS).
+{% endcomment %}
+
+{% block titulo %}{% texto "backup.restauracao.titulo" %} #{{ restauracao.pk }}{% endblock %}
+{% block subtitulo %}{% texto "backup.restauracao.subtitulo" %}{% endblock %}
+
+{% block css_extra %}
+  <link rel="stylesheet" href="{% static 'backup/backup.css' %}">
+  {% if restauracao.em_andamento %}<meta http-equiv="refresh" content="3">{% endif %}
+{% endblock %}
+
+{% block acoes_topo %}
+  <a class="botao botao--suave" href="{% url 'backup:lista' %}">
+    {% include "parciais/_icones.html" with nome_icone="seta-esquerda" only %}
+    <span>Voltar</span>
+  </a>
+{% endblock %}
+
+{% block conteudo %}
+<div class="painel">
+  <div class="grade grade--dois-um">
+
+    <section class="cartao" aria-labelledby="r-conteudo">
+      <header class="cartao__cabecalho">
+        <h2 class="cartao__titulo" id="r-conteudo">{% texto "backup.restauracao.conteudo_titulo" %}</h2>
+        <span class="tag-status {{ restauracao.classe_status }}">{{ restauracao.get_status_display }}</span>
+      </header>
+
+      <dl class="backup-ficha">
+        <dt>Arquivo enviado</dt><dd>{{ restauracao.nome_original|default:"—" }} ({{ restauracao.tamanho_texto }})</dd>
+        <dt>Enviado em</dt><dd>{{ restauracao.criado_em|date:"d/m/Y H:i" }}{% if restauracao.criado_por %} por {{ restauracao.criado_por }}{% endif %}</dd>
+        <dt>SHA-256</dt><dd><code class="backup-hash">{{ restauracao.checksum_sha256 }}</code></dd>
+        {% if restauracao.rotulo %}<dt>Tipo / escopo</dt><dd>{{ restauracao.rotulo }}</dd>{% endif %}
+        {% if restauracao.status != "validando" and restauracao.status != "invalido" %}
+          <dt>Origem</dt>
+          <dd>
+            {% if restauracao.verificada %}
+              <span class="tag-status tag-status--concluida">Assinatura verificada</span>
+              <span class="texto-fraco">gerado por este servidor e não alterado.</span>
+            {% else %}
+              <span class="tag-status tag-status--erro">Não verificada</span>
+              <span class="texto-fraco">backup antigo, de outro servidor ou alterado depois de baixado.</span>
+            {% endif %}
+          </dd>
+          <dt>Registros</dt><dd>{{ total_objetos }}{% if restauracao.total_midia %} · {{ restauracao.total_midia }} arquivo(s) de mídia{% endif %}</dd>
+        {% endif %}
+        {% if restauracao.backup_seguranca %}
+          <dt>Backup de segurança</dt>
+          <dd>{{ restauracao.backup_seguranca.rotulo }}{% if restauracao.backup_seguranca.existe %} — <a href="{% url 'backup:baixar' restauracao.backup_seguranca.pk %}">baixar</a>{% endif %}</dd>
+        {% endif %}
+      </dl>
+
+      {% if restauracao.status == "validando" %}
+        <p class="backup-alerta">Validando o arquivo… esta página se atualiza sozinha.</p>
+      {% elif restauracao.status == "executando" %}
+        <p class="backup-alerta">Restaurando… não feche o sistema. Esta página se atualiza sozinha.</p>
+      {% elif restauracao.mensagem %}
+        <p class="backup-alerta {% if restauracao.status == 'concluido' %}backup-alerta--ok{% else %}backup-alerta--erro{% endif %}">{{ restauracao.mensagem }}</p>
+      {% endif %}
+
+      {% for aviso in avisos %}<p class="backup-alerta">{{ aviso }}</p>{% endfor %}
+
+      {% if contagem %}
+        <div class="tabela-rolagem">
+          <table class="tabela tabela--backup">
+            <thead><tr><th scope="col">Tipo de dado</th><th scope="col">Registros</th></tr></thead>
+            <tbody>
+              {% for modelo, qtd in contagem %}<tr><td><code>{{ modelo }}</code></td><td class="celula-tamanho">{{ qtd }}</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% if descartados %}
+        <p class="texto-fraco backup-descartados">
+          Ignorados por segurança:
+          {% for modelo, qtd in descartados %}<code>{{ modelo }}</code> ({{ qtd }}){% if not forloop.last %}, {% endif %}{% endfor %}.
+        </p>
+      {% endif %}
+    </section>
+
+    <section class="cartao cartao--destaque" aria-labelledby="r-confirmar">
+      <header class="cartao__cabecalho"><h2 class="cartao__titulo" id="r-confirmar">{% texto "backup.restauracao.confirmar_titulo" %}</h2></header>
+
+      {% if form %}
+        <p class="destaque__texto">
+          {% if restauracao.escopo == "completo" %}
+            <strong>Todos os dados do sistema</strong> ficarão idênticos aos do backup: o que não estiver nele será <strong>apagado</strong>, inclusive usuários. As senhas passam a ser as da data do backup.
+          {% else %}
+            Os dados do módulo <strong>{{ restauracao.rotulo }}</strong> ficarão idênticos aos do backup: o que não estiver nele será <strong>apagado</strong>.
+          {% endif %}
+          Antes, um backup completo do estado atual é gerado automaticamente.
+        </p>
+
+        <form class="formulario" method="post" action="{% url 'backup:restauracao_detalhe' restauracao.pk %}" novalidate>
+          {% csrf_token %}
+          {% for erro in form.non_field_errors %}<p class="campo__erro">{{ erro }}</p>{% endfor %}
+
+          {% if form.ciente_nao_verificado %}
+            <div class="campo-grupo backup-risco">
+              <label class="campo-check">{{ form.ciente_nao_verificado }} <span>{{ form.ciente_nao_verificado.label }}</span></label>
+              {% for erro in form.ciente_nao_verificado.errors %}<p class="campo__erro">{{ erro }}</p>{% endfor %}
+            </div>
+          {% endif %}
+
+          {% if form.restaurar_midia %}
+            <div class="campo-grupo">
+              <label class="campo-check">{{ form.restaurar_midia }} <span>{{ form.restaurar_midia.label }}</span></label>
+            </div>
+          {% endif %}
+
+          <div class="campo-grupo">
+            <label class="campo__rotulo" for="{{ form.senha.id_for_label }}">{{ form.senha.label }}</label>
+            {{ form.senha }}
+            {% for erro in form.senha.errors %}<p class="campo__erro">{{ erro }}</p>{% endfor %}
+          </div>
+          <div class="campo-grupo">
+            <label class="campo__rotulo" for="{{ form.frase.id_for_label }}">{{ form.frase.label }}</label>
+            {{ form.frase }}
+            {% for erro in form.frase.errors %}<p class="campo__erro">{{ erro }}</p>{% endfor %}
+          </div>
+
+          <button type="submit" class="botao botao--primario botao--bloco botao--perigo">Restaurar agora</button>
+        </form>
+      {% elif restauracao.status == "concluido" %}
+        <p class="destaque__texto">Restauração concluída. Se algo não estiver como esperado, restaure o backup de segurança acima.</p>
+      {% elif restauracao.em_andamento %}
+        <p class="destaque__texto">Aguarde a conclusão.</p>
+      {% else %}
+        <p class="destaque__texto">Este arquivo não pode ser restaurado. Corrija o problema e envie novamente.</p>
+      {% endif %}
+
+      {% if not restauracao.em_andamento %}
+        <form class="linha-acao backup-excluir-envio" method="post" action="{% url 'backup:restauracao_excluir' restauracao.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="botao botao--suave botao--pequeno botao--perigo">
+            {% include "parciais/_icones.html" with nome_icone="lixeira" only %}
+            <span>Excluir arquivo enviado</span>
+          </button>
+        </form>
+      {% endif %}
+    </section>
+
+  </div>
+</div>
+{% endblock %}

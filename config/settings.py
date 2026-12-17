@@ -256,6 +256,9 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
 BACKUPS_DIR = Path(config("BACKUP_DIR", default=str(BASE_DIR / "backups")))
+# Tamanho máximo do arquivo enviado para restauração (o Nginx libera o mesmo
+# valor só na rota /backup/restaurar/).
+BACKUP_UPLOAD_MAX_MB = config("BACKUP_UPLOAD_MAX_MB", default=500, cast=int)
 
 # ---------------------------------------------------------------------------
 # Segurança dependente de ambiente

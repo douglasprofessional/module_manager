@@ -10,7 +10,7 @@ from __future__ import annotations
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
-from apps.backup.models import Backup
+from apps.backup.models import Backup, Restauracao
 
 
 @admin.register(Backup)
@@ -32,3 +32,18 @@ class BackupAdmin(admin.ModelAdmin):
     @admin.display(description=_("tamanho"))
     def tamanho(self, obj: Backup) -> str:
         return obj.tamanho_texto()
+
+
+@admin.register(Restauracao)
+class RestauracaoAdmin(admin.ModelAdmin):
+    """Somente leitura: restaurações só acontecem pelo fluxo protegido da tela."""
+
+    list_display = ("criado_em", "rotulo", "assinatura", "status", "executado_por")
+    list_filter = ("status", "assinatura", "tipo")
+    search_fields = ("rotulo", "nome_original", "arquivo")
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
